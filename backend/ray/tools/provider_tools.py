@@ -19,7 +19,7 @@ from ray.tools.manager import Tool, ToolContext
 
 MAX_ANSWER_CHARS = 12_000
 
-_NAMES = ", ".join(entry.name for entry in CATALOG)
+_NAMES = ", ".join(entry.label for entry in CATALOG)
 _BRIEF = "You are answering on behalf of Ray, a personal assistant. Do the task and report back."
 # Some models claim to have opened a file or run a command, and make up the result.
 _HONEST = (
@@ -89,7 +89,7 @@ def _coder(arguments: dict[str, object]) -> ProviderEntry:
     # Someone asked for by name does the work; the model cannot hand it to another.
     entry = _entries(pinned_provider() or arguments.get("provider") or "claude_cli")[0]
     if entry.projects == "none":
-        raise ServiceError(f"{entry.label} cannot work in a project. Use claude_cli or codex_cli.")
+        raise ServiceError(f"{entry.label} cannot work in a project. Use Claude or ChatGPT.")
     return entry
 
 
@@ -146,7 +146,7 @@ _WORK: dict[str, Any] = {
     "properties": {
         "project": _string("Project folder name."),
         "task": _string("What to do, complete enough to stand on its own."),
-        "provider": {"type": "string", "enum": ["claude_cli", "codex_cli"]},
+        "provider": {"type": "string", "enum": ["Claude", "ChatGPT"]},
     },
     "required": ["project", "task"],
 }

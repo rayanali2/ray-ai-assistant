@@ -237,7 +237,7 @@ async def brief(session: AsyncSession) -> str:
             if current
             else "allowance unknown"
         )
-        lines.append(f"- {provider.name} ({provider.label}): {provider.good_at}. {left}.")
+        lines.append(f"- {provider.label}: {provider.good_at}. {left}.")
     return "\n".join(lines)
 
 
