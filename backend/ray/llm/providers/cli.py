@@ -149,7 +149,7 @@ class CLIProvider(LLMProvider):
             + [f"{message.role}: {message.content}" for message in request.messages]
         )
 
-    def prepare(self, scratch: Path) -> list[str]:
+    def prepare(self, scratch: Path, request: CompletionRequest) -> list[str]:
         """Arguments that need a file, written to a folder that goes when the run ends."""
         return []
 
@@ -206,7 +206,7 @@ class CLIProvider(LLMProvider):
                 async with asyncio.timeout(self.timeout_for(request)):
                     proc = await asyncio.create_subprocess_exec(
                         binary,
-                        *self.prepare(Path(empty)),
+                        *self.prepare(Path(empty), request),
                         *self.arguments(request),
                         cwd=request.workspace or empty,
                         env=self.process_environment(),

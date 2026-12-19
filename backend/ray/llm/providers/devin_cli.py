@@ -15,7 +15,7 @@ class DevinCLIProvider(CLIProvider):
     login_command = "devin auth login"
     plain_text = True
 
-    def prepare(self, scratch: Path) -> list[str]:
+    def prepare(self, scratch: Path, request: CompletionRequest) -> list[str]:
         """Devin reads other agents' personal instructions and opens files unasked.
 
         It is here to answer, so it gets the owner's own configuration with both turned off.

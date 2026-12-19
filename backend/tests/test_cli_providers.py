@@ -97,8 +97,9 @@ async def test_cli_complete_and_stream(tmp_path, cls, events):
     if cls is ClaudeCLIProvider:
         args = invocation["args"]
         assert args[args.index("--tools") + 1] == ""
-        system = args[args.index("--system-prompt") + 1]
-        assert system.startswith(REQUEST.system) and "- edit()" in system
+        # The system text can hold private notes, and a command line is readable by all.
+        assert not any(REQUEST.system in arg for arg in args)
+        assert "--system-prompt-file" in args
         assert "You are Ray." not in invocation["prompt"]
         assert "--strict-mcp-config" in args
         assert "--disable-slash-commands" in args
@@ -253,6 +254,13 @@ async def test_tool_agent_answers_in_prose_without_a_tool(tmp_path, cls, events,
     assert not ctx.tools.results
 
 
+def test_claude_gets_its_system_text_and_tools_in_a_file(tmp_path: Path) -> None:
+    flag, path = ClaudeCLIProvider().prepare(tmp_path, REQUEST)
+    system = Path(path).read_text()
+    assert flag == "--system-prompt-file"
+    assert system.startswith(REQUEST.system) and "- edit()" in system
+
+
 def test_devin_gets_its_own_settings_without_the_owners_instructions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -260,7 +268,7 @@ def test_devin_gets_its_own_settings_without_the_owners_instructions(
     user.write_text('{"version": 1, "devin": {"org_id": "o"}}')
     monkeypatch.setattr("ray.llm.providers.devin_cli.USER_CONFIG", user)
     provider = DevinCLIProvider(binary="devin", model="", timeout_seconds=5)
-    flag, path = provider.prepare(tmp_path)
+    flag, path = provider.prepare(tmp_path, REQUEST)
     config = json.loads(Path(path).read_text())
     assert flag == "--config"
     assert config["devin"] == {"org_id": "o"}

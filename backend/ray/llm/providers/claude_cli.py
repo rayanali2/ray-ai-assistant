@@ -1,6 +1,7 @@
 """Claude Code print-mode stream-json adapter."""
 
 import asyncio
+import contextlib
 import json
 import re
 from collections.abc import Mapping
@@ -46,13 +47,20 @@ class ClaudeCLIProvider(CLIProvider):
     def chosen_model(self, request: CompletionRequest) -> str:
         return (self.quick_model if request.effort == "quick" else "") or self.model
 
+    def prepare(self, scratch: Path, request: CompletionRequest) -> list[str]:
+        # In a file, because any program can read another's command line, and this can hold
+        # excerpts from the person's notes.
+        system = request.system or "You are Ray."
+        if request.tools:
+            system = f"{system}\n\n{instructions(request.tools)}"
+        path = scratch / "system.md"
+        path.write_text(system)
+        return ["--system-prompt-file", str(path)]
+
     def arguments(self, request: CompletionRequest) -> list[str]:
         tools = ""
         if request.workspace is not None:
             tools = "Read,Grep,Glob" + (",Edit,Write" if request.can_edit else "")
-        system = request.system or "You are Ray."
-        if request.tools:
-            system = f"{system}\n\n{instructions(request.tools)}"
         args = [
             "-p",
             "--output-format",
@@ -70,8 +78,6 @@ class ClaudeCLIProvider(CLIProvider):
             '{"disableAllHooks":true}',
             "--disable-slash-commands",
             "--no-session-persistence",
-            "--system-prompt",
-            system,
         ]
         if request.can_edit:
             args += ["--permission-mode", "acceptEdits"]
@@ -81,7 +87,7 @@ class ClaudeCLIProvider(CLIProvider):
         return args
 
     def prompt(self, request: CompletionRequest) -> str:
-        # The system prompt travels as a flag; sending it twice would pay for it twice.
+        # The system prompt travels on its own; sending it twice would pay for it twice.
         return "\n\n".join(f"{m.role}: {m.content}" for m in request.messages)
 
     def text(self, event: dict[str, object], emitted: bool) -> str:
@@ -145,6 +151,7 @@ class ClaudeCLIProvider(CLIProvider):
         # has ever been started in.
         cwd = Path(gettempdir()) / "ray-limits"
         await asyncio.to_thread(cwd.mkdir, exist_ok=True)
+        proc: asyncio.subprocess.Process | None = None
         try:
             async with asyncio.timeout(30):
                 proc = await asyncio.create_subprocess_exec(
@@ -164,6 +171,11 @@ class ClaudeCLIProvider(CLIProvider):
             result = json.loads(output)
         except (OSError, ValueError, TimeoutError):
             return []
+        finally:
+            if proc is not None and proc.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    proc.kill()
+                await proc.wait()
         text = result.get("result") if isinstance(result, dict) else None
         return parse_usage(text, datetime.now(UTC)) if isinstance(text, str) else []
 
