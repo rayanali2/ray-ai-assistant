@@ -7,9 +7,11 @@ import os
 import shutil
 import signal
 from abc import abstractmethod
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import replace
+from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import MappingProxyType
 
 from ray.llm.base import (
     Chunk,
@@ -37,6 +39,8 @@ class CLIProvider(LLMProvider):
     """The CLI prints its answer as it is, rather than as JSON lines."""
     last_message_only = False
     """It sends whole messages, and all but the last are remarks about its progress."""
+    environment: Mapping[str, str] = MappingProxyType({})
+    """Added to the CLI's environment, to keep the owner's personal agent setup out."""
 
     def __init__(
         self,
@@ -109,6 +113,10 @@ class CLIProvider(LLMProvider):
             + [f"{message.role}: {message.content}" for message in request.messages]
         )
 
+    def prepare(self, scratch: Path) -> list[str]:
+        """Arguments that need a file, written to a folder that goes when the run ends."""
+        return []
+
     async def complete(self, request: CompletionRequest) -> Completion:
         parts: list[str] = []
         completion = Completion(
@@ -162,8 +170,10 @@ class CLIProvider(LLMProvider):
                 async with asyncio.timeout(self.timeout_for(request)):
                     proc = await asyncio.create_subprocess_exec(
                         binary,
+                        *self.prepare(Path(empty)),
                         *self.arguments(request),
                         cwd=request.workspace or empty,
+                        env={**os.environ, **self.environment},
                         stdin=asyncio.subprocess.PIPE,
                         stdout=asyncio.subprocess.PIPE,
                         stderr=asyncio.subprocess.PIPE,

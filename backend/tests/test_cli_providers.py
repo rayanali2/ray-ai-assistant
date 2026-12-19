@@ -2,6 +2,7 @@
 
 import json
 import sys
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -12,6 +13,8 @@ from ray.config import Settings
 from ray.llm.base import CompletionRequest, LLMMessage, ProviderUnavailableError, ToolSpec
 from ray.llm.providers.claude_cli import ClaudeCLIProvider
 from ray.llm.providers.codex_cli import CodexCLIProvider
+from ray.llm.providers.devin_cli import DevinCLIProvider
+from ray.llm.providers.grok_cli import GrokCLIProvider
 from ray.llm.registry import ProviderRegistry
 from ray.tools.manager import AgentToolbox, ToolContext, get_manager
 from tests.fakes import FakeProvider
@@ -248,3 +251,24 @@ async def test_tool_agent_answers_in_prose_without_a_tool(tmp_path, cls, events,
         isinstance(event, AgentFinished) and event.content == "Hello Ray" for event in events
     )
     assert not ctx.tools.results
+
+
+def test_devin_gets_its_own_settings_without_the_owners_instructions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = tmp_path / "config.json"
+    user.write_text('{"version": 1, "devin": {"org_id": "o"}}')
+    monkeypatch.setattr("ray.llm.providers.devin_cli.USER_CONFIG", user)
+    provider = DevinCLIProvider(binary="devin", model="", timeout_seconds=5)
+    flag, path = provider.prepare(tmp_path)
+    config = json.loads(Path(path).read_text())
+    assert flag == "--config"
+    assert config["devin"] == {"org_id": "o"}
+    assert not any(config["read_config_from"].values())
+    assert "Read(**)" in config["permissions"]["deny"]
+    assert json.loads(user.read_text()) == {"version": 1, "devin": {"org_id": "o"}}
+
+
+def test_grok_does_not_read_other_agents_personal_setup() -> None:
+    assert GrokCLIProvider.environment["GROK_CLAUDE_AGENTS_ENABLED"] == "false"
+    assert GrokCLIProvider.environment["GROK_CLAUDE_MCPS_ENABLED"] == "false"

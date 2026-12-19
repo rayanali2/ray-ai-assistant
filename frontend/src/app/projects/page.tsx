@@ -103,7 +103,7 @@ export default function ProjectsPage() {
                   <div className="flex-1">
                     <div className="flex items-baseline gap-3">
                       <h3 className="text-base font-medium text-hud-text">{project.name}</h3>
-                      <span className="font-mono text-[10px] uppercase tracking-widest text-hud-muted">
+                      <span className="text-xs text-hud-muted">
                         {project.status}
                       </span>
                     </div>

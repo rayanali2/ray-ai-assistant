@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { getVoiceStreamUrl } from "@/app/actions/voice";
 import { canUseLocalVoice } from "@/lib/hud";
 import type { VoiceCapabilities } from "@/lib/api";
+import type { StreamEvent } from "@/lib/chat";
 import {
   DEFAULT_WAKE_WORDS,
   TranscriptWakeWordDetector,
@@ -74,8 +75,12 @@ function recognitionConstructor(): SpeechRecognitionConstructor | null {
 export interface UseVoiceOptions {
   /** Called with the user's request, wake word already stripped. */
   onRequest: (text: string) => void;
-  /** Called when the local voice pipeline returns a completed response. */
-  onResponse?: (request: string, content: string, speechText: string) => void;
+  /** The local pipeline heard a request and has started on it. */
+  onTurn?: (request: string) => void;
+  /** What the local pipeline's turn is doing: the same events a typed turn streams. */
+  onEvent?: (event: StreamEvent) => void;
+  /** Sent when a local turn starts, so it continues the conversation on screen. */
+  turnContext?: () => { conversation_id: string | null; provider: string | null };
   wakeWords?: readonly string[];
   wakeWordEnabled?: boolean;
   capabilities?: VoiceCapabilities | null;
@@ -101,13 +106,15 @@ export interface Voice {
   stop: () => void;
   setThinking: (thinking: boolean) => void;
   speak: (text: string) => void;
+  /** Rises on each word the browser speaks, whose audio cannot be measured. */
+  wordPulse: RefObject<number>;
 }
 
 type LocalMsg =
   | { type: "state"; state: VoiceState }
   | { type: "partial"; bytes: number }
   | { type: "transcript"; text: string; language: string }
-  | { type: "response_text"; content: string; speech_text: string }
+  | { type: "event"; event: StreamEvent }
   | { type: "audio"; data?: string; sample_rate?: number; is_final?: boolean; error?: string }
   | { type: "wake"; phrase: string; confidence: number; detected_at: string }
   | { type: "error"; message: string };
@@ -145,40 +152,41 @@ function base64ToUint8Array(base64: string): Uint8Array {
   return bytes;
 }
 
+const SPEECH_KEY = "ray:speech";
+
 export function useVoice({
   onRequest,
-  onResponse,
+  onTurn,
+  onEvent,
+  turnContext,
   wakeWords = DEFAULT_WAKE_WORDS,
   wakeWordEnabled = false,
   capabilities,
 }: UseVoiceOptions): Voice {
   const [state, setState] = useState<VoiceState>("idle");
   const [transcript, setTranscript] = useState("");
-  const transcriptRef = useRef("");
   const [lastWake, setLastWake] = useState<WakeEvent | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [speechEnabled, setSpeechEnabled] = useState(false);
+  const [speechEnabled, setSpeechEnabled] = useState(true);
   const [micStream, setMicStream] = useState<MediaStream | null>(null);
   const [playbackAudio, setPlaybackAudio] = useState<HTMLAudioElement | null>(null);
+  const pendingAudioRef = useRef<HTMLAudioElement | null>(null);
+  const speechEnabledRef = useRef(speechEnabled);
+  speechEnabledRef.current = speechEnabled;
   const localMicRef = useRef<MediaStream | null>(null);
   const localTurnRef = useRef(0);
-
-  const setTranscriptWithRef = useCallback((value: string | ((prev: string) => string)) => {
-    setTranscript((prev) => {
-      const next = typeof value === "function" ? value(prev) : value;
-      transcriptRef.current = next;
-      return next;
-    });
-  }, []);
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const detector = useMemo(() => new TranscriptWakeWordDetector(wakeWords), [wakeWords]);
   const modeRef = useRef<"wake" | "push">("wake");
   const armedRef = useRef(false);
   const requestRef = useRef(onRequest);
-  const responseRef = useRef(onResponse);
   requestRef.current = onRequest;
-  responseRef.current = onResponse;
+  const localRef = useRef({ onTurn, onEvent, turnContext });
+  localRef.current = { onTurn, onEvent, turnContext };
+  const wordPulse = useRef(0);
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const startRef = useRef<(mode: "wake" | "push") => void>(() => {});
 
   // Capability is browser-only, so it cannot be read during render: the server
   // renders "unsupported" and the client would disagree, which is a hydration
@@ -190,6 +198,7 @@ export function useVoice({
   useEffect(() => {
     setSupported(recognitionConstructor() !== null);
     setSpeechSupported(typeof window.speechSynthesis !== "undefined");
+    setSpeechEnabled(window.localStorage.getItem(SPEECH_KEY) !== "off");
   }, []);
 
   useEffect(() => {
@@ -206,10 +215,24 @@ export function useVoice({
       if (localReady || !speechEnabled || !speechSupported || text.trim() === "") return;
 
       window.speechSynthesis?.cancel();
+      // An armed microphone would hear Ray's own answer, so it rests until Ray is done.
+      const rearm = armedRef.current && modeRef.current === "wake";
+      armedRef.current = false;
+      recognitionRef.current?.abort();
+
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.rate = 1.05;
       utterance.onstart = () => setState("speaking");
-      utterance.onend = () => setState(armedRef.current ? "armed" : "idle");
+      utterance.onboundary = () => { wordPulse.current += 1; };
+      const finish = () => {
+        if (utteranceRef.current !== utterance) return;
+        utteranceRef.current = null;
+        setState("idle");
+        if (rearm) startRef.current("wake");
+      };
+      utterance.onend = finish;
+      utterance.onerror = finish;
+      utteranceRef.current = utterance;
       window.speechSynthesis.speak(utterance);
     },
     [speechEnabled, speechSupported, localReady],
@@ -217,7 +240,12 @@ export function useVoice({
 
   const toggleSpeech = useCallback(() => {
     setSpeechEnabled((enabled) => {
-      if (enabled) window.speechSynthesis?.cancel();
+      if (enabled) {
+        window.speechSynthesis?.cancel();
+        pendingAudioRef.current?.pause();
+        pendingAudioRef.current?.dispatchEvent(new Event("ended"));
+      }
+      window.localStorage.setItem(SPEECH_KEY, enabled ? "off" : "on");
       return !enabled;
     });
   }, []);
@@ -228,9 +256,9 @@ export function useVoice({
     recognitionRef.current?.abort();
     recognitionRef.current = null;
     detector.reset();
-    setTranscriptWithRef("");
+    setTranscript("");
     setState("idle");
-  }, [detector, setTranscriptWithRef]);
+  }, [detector]);
 
   const startRecognition = useCallback(
     (mode: "wake" | "push") => {
@@ -245,7 +273,7 @@ export function useVoice({
       modeRef.current = mode;
       armedRef.current = true;
       setError(null);
-      setTranscriptWithRef("");
+      setTranscript("");
 
       const recognition = new Recognition();
       recognition.continuous = mode === "wake";
@@ -261,7 +289,7 @@ export function useVoice({
           else interim += result[0].transcript;
         }
         const heard = `${final}${interim}`;
-        setTranscriptWithRef(heard);
+        setTranscript(heard);
 
         if (modeRef.current === "wake") {
           const wake = detector.feed(heard);
@@ -283,7 +311,7 @@ export function useVoice({
           return;
         }
 
-        setTranscriptWithRef("");
+        setTranscript("");
         detector.reset();
         setState("thinking");
         if (modeRef.current === "push") {
@@ -326,15 +354,16 @@ export function useVoice({
         setState("idle");
       }
     },
-    [detector, setTranscriptWithRef],
+    [detector],
   );
+
+  startRef.current = startRecognition;
 
   // --- local WebSocket voice pipeline ------------------------------------------
   const wsRef = useRef<WebSocket | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const audioBufferRef = useRef<Uint8Array | null>(null);
   const audioSampleRateRef = useRef<number>(22_050);
-  const pendingAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const resetLocal = useCallback(() => {
     localTurnRef.current += 1;
@@ -396,20 +425,18 @@ export function useVoice({
   const handleLocalMessage = useCallback((message: LocalMsg) => {
     switch (message.type) {
       case "state":
+        // The server is done before its audio has finished playing here.
+        if (pendingAudioRef.current && (message.state === "idle" || message.state === "armed")) break;
         setState(message.state);
         break;
       case "transcript":
-        setTranscriptWithRef(message.text);
+        setTranscript("");
+        if (message.text.trim() === "") setError("I didn\u2019t catch that.");
+        else localRef.current.onTurn?.(message.text);
         break;
-      case "response_text": {
-        setTranscriptWithRef("");
-        responseRef.current?.(
-          transcriptRef.current,
-          message.content,
-          message.speech_text ?? message.content,
-        );
+      case "event":
+        localRef.current.onEvent?.(message.event);
         break;
-      }
       case "audio": {
         if (message.error) {
           setError(message.error);
@@ -423,7 +450,7 @@ export function useVoice({
             : pcm;
         }
         if (message.is_final && audioBufferRef.current) {
-          playPcm(audioBufferRef.current, audioSampleRateRef.current);
+          if (speechEnabledRef.current) playPcm(audioBufferRef.current, audioSampleRateRef.current);
           audioBufferRef.current = null;
         }
         break;
@@ -443,7 +470,7 @@ export function useVoice({
       default:
         break;
     }
-  }, [playPcm, setTranscriptWithRef]);
+  }, [playPcm]);
 
   const startLocalTurn = useCallback(async () => {
     if (typeof window === "undefined") return;
@@ -455,7 +482,7 @@ export function useVoice({
     resetLocal();
     const turn = localTurnRef.current;
     setError(null);
-    setTranscriptWithRef("");
+    setTranscript("");
     audioBufferRef.current = null;
 
     let url: string;
@@ -515,7 +542,7 @@ export function useVoice({
 
     ws.onopen = () => {
       started = true;
-      ws.send(JSON.stringify({ type: "start" }));
+      ws.send(JSON.stringify({ type: "start", ...localRef.current.turnContext?.() }));
       // 100 ms slices keep the HUD partial counter moving without fragmenting
       // the webm too much.
       recorder.start(100);
@@ -544,7 +571,7 @@ export function useVoice({
       resetLocal();
       setState(armedRef.current ? "armed" : "idle");
     };
-  }, [resetLocal, handleLocalMessage, setTranscriptWithRef]);
+  }, [resetLocal, handleLocalMessage]);
 
   const stopLocalTurn = useCallback(() => {
     if (recorderRef.current?.state === "recording") {
@@ -566,6 +593,7 @@ export function useVoice({
 
   // --- public controls ---------------------------------------------------------
   const stop = useCallback(() => {
+    utteranceRef.current = null;
     window.speechSynthesis?.cancel();
     if (localReady) {
       resetLocal();
@@ -642,7 +670,7 @@ export function useVoice({
     transcript,
     lastWake,
     error,
-    speechEnabled: speechEnabled && speechSupported,
+    speechEnabled: speechEnabled && (speechSupported || localReady),
     localReady,
     toggleSpeech,
     toggleArmed,
@@ -650,5 +678,6 @@ export function useVoice({
     stop,
     setThinking,
     speak,
+    wordPulse,
   };
 }

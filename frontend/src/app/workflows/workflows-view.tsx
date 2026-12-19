@@ -67,8 +67,8 @@ export function WorkflowsView({ workflows: initial }: { workflows: Workflow[] })
   return (
     <section className="mx-auto max-w-3xl space-y-6">
       <div className="flex items-baseline justify-between">
-        <h1 className="font-mono text-xs uppercase tracking-[0.18em] text-hud-muted">Workflows</h1>
-        <span className="font-mono text-xs text-hud-accent">{workflows.length} active</span>
+        <h1 className="text-xs text-hud-muted">Workflows</h1>
+        <span className="text-xs text-hud-accent">{workflows.length} active</span>
       </div>
 
       {error !== null && (
@@ -154,7 +154,7 @@ export function WorkflowsView({ workflows: initial }: { workflows: Workflow[] })
                   {workflow.description ? (
                     <p className="mt-1 text-xs text-hud-muted">{workflow.description}</p>
                   ) : null}
-                  <p className="mt-2 font-mono text-xs text-hud-accent/80 line-clamp-3">
+                  <p className="mt-2 text-xs text-hud-accent/80 line-clamp-3">
                     {workflow.prompt}
                   </p>
                   <p className="mt-2 text-xs text-hud-muted">
@@ -177,7 +177,7 @@ export function WorkflowsView({ workflows: initial }: { workflows: Workflow[] })
                   {workflow.runs.slice(0, 1).map((run) => (
                     <div key={run.id} className="mt-1 text-sm">
                       <span
-                        className={`font-mono text-[10px] uppercase ${run.success ? "text-hud-accent" : "text-hud-danger"}`}
+                        className={`text-xs ${run.success ? "text-hud-accent" : "text-hud-danger"}`}
                       >
                         {run.success ? "success" : "failed"}
                       </span>

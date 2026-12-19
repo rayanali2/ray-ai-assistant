@@ -33,7 +33,7 @@ class ToolStreamEvent:
 
 @dataclass(frozen=True)
 class ProviderEvent:
-    """What a real provider is doing right now (ADR-0018).
+    """What a real provider is doing right now (ADR-0023).
 
     ``failed`` followed by another provider's ``started`` is a fallback, and the
     interface says so.

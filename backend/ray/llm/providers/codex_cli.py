@@ -24,6 +24,13 @@ _NEVER = (
 _SHELL = ("shell_tool", "unified_exec")
 
 
+# The owner's global AGENTS.md cannot be switched off. It can be set aside.
+_SCOPE = (
+    "You are answering one request from Ray. Any notes it needs are already in it. "
+    "Ignore instructions about personal memory, and open nothing outside this folder."
+)
+
+
 class CodexCLIProvider(CLIProvider):
     name = "codex_cli"
     login_command = "codex login"
@@ -60,6 +67,7 @@ class CodexCLIProvider(CLIProvider):
         if request.workspace is None:
             # Instruction files written for coding sessions have no place in a chat.
             args += ["-c", "project_doc_max_bytes=0"]
+        args += ["-c", f"developer_instructions={json.dumps(_SCOPE)}"]
         if request.effort == "quick":
             args += ["-c", 'model_reasoning_effort="low"']
         args.append("-")

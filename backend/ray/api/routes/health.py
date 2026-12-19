@@ -12,7 +12,7 @@ from ray.config import Settings, get_settings
 from ray.db.session import get_session
 from ray.llm.registry import get_registry
 from ray.schemas import HealthResponse, VoiceCapabilities
-from ray.services import integration_service, user_service
+from ray.services import integration_service, knowledge_service, user_service
 from ray.version import __version__
 from ray.voice.manager import VoiceManager
 
@@ -66,6 +66,8 @@ async def health(
             and not any(i.provider == provider for i in integrations)
         )
         diagnostics.update(connections)
+        vault = await knowledge_service.vault(session, first_user.id)
+        diagnostics["notes"] = "connected" if vault is not None else "not configured"
         diagnostics["integrations"] = f"{len(integrations) + implicit} configured" + (
             f", {len(failed)} error" if failed else ""
         )

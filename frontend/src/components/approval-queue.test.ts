@@ -3,11 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApprovalQueue } from "./approval-queue";
 
-const { refresh, refreshApprovals, dashboard } = vi.hoisted(() => ({
+const { refresh, refreshApprovals, setState, dashboard } = vi.hoisted(() => ({
+  setState: vi.fn(),
   refresh: vi.fn(),
   refreshApprovals: vi.fn().mockResolvedValue(undefined),
   dashboard: {
     pendingApprovals: 1,
+    setDelegate: () => {},
+    setOutcome: () => {},
     approvals: [{ id: "pending-task", tool_name: "tasks.create", payload: {}, side_effect: true }],
   },
 }));
@@ -18,7 +21,7 @@ vi.mock("@/components/dashboard-context", () => ({
 }));
 vi.mock("react", async (importOriginal) => ({
   ...await importOriginal<typeof import("react")>(),
-  useState: () => [new Set<string>(), vi.fn()],
+  useState: () => [new Set<string>(), setState],
 }));
 
 type Decide = (id: string, action: "approve" | "reject", alwaysAllow?: boolean) => Promise<void>;
@@ -72,10 +75,8 @@ describe("approval dashboard refresh", () => {
 
   it("does not refresh server panels when the decision fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ detail: "Not found" }, { status: 404 })));
-    const alert = vi.fn();
-    vi.stubGlobal("alert", alert);
     await decision()("pending-task", "approve");
-    expect(alert).toHaveBeenCalledWith("Not found");
+    expect(setState).toHaveBeenCalledWith("Not found");
     expect(refresh).not.toHaveBeenCalled();
     expect(refreshApprovals).toHaveBeenCalledOnce();
   });

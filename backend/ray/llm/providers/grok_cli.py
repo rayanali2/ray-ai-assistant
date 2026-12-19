@@ -1,6 +1,7 @@
 """Grok Build headless adapter."""
 
 import re
+from types import MappingProxyType
 
 from ray.llm.base import CompletionRequest, Usage
 from ray.llm.providers.cli import CLIProvider, number
@@ -9,6 +10,15 @@ from ray.llm.providers.cli import CLIProvider, number
 class GrokCLIProvider(CLIProvider):
     name = "grok_cli"
     login_command = "grok login"
+    # Grok also reads Claude's and Cursor's personal instructions. They describe the
+    # owner's private files, and send it looking for them instead of answering.
+    environment = MappingProxyType(
+        {
+            f"GROK_{vendor}_{kind}_ENABLED": "false"
+            for vendor in ("CLAUDE", "CURSOR")
+            for kind in ("AGENTS", "HOOKS", "MCPS", "RULES", "SKILLS")
+        }
+    )
 
     def arguments(self, request: CompletionRequest) -> list[str]:
         args = [
@@ -23,6 +33,8 @@ class GrokCLIProvider(CLIProvider):
             "--no-subagents",
             "--no-memory",
             "--no-plan",
+            "--system-prompt-override",
+            "Follow the message. Reply with the finished answer only, never a plan for it.",
             "--max-turns",
             "4" if request.effort == "quick" else "16",
         ]

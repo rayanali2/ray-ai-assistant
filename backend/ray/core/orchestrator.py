@@ -87,11 +87,13 @@ def _provider_event(activity: Activity) -> ProviderEvent:
 
 
 def _who_was_asked(request: RayRequest) -> tuple[ProviderEntry, ...]:
-    """The choice made in the interface wins over one read out of the sentence."""
-    if request.provider:
-        entry = BY_NAME.get(request.provider)
-        return (entry,) if entry else ()
-    return addressing.asked_for(request.message)
+    """A name in the sentence wins: a choice in the interface stays on between requests,
+    and this one was made just now."""
+    named = addressing.asked_for(request.message)
+    if named or not request.provider:
+        return named
+    entry = BY_NAME.get(request.provider)
+    return (entry,) if entry else ()
 
 
 def _withheld(asked: tuple[ProviderEntry, ...]) -> tuple[str, ...]:

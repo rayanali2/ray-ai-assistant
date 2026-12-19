@@ -61,7 +61,7 @@ class Settings(BaseSettings):
     google_client_secret: str = Field(default="", repr=False)
     notion_token: str = Field(default="", repr=False)
 
-    # LLM provider selection (ADR-0001, ADR-0015, ADR-0018).
+    # LLM provider selection (ADR-0001, ADR-0015, ADR-0023).
     # "auto" lets Ray converse through any connected provider, starting with
     # llm_provider and skipping one that has just failed or is out of allowance.
     # "fixed" uses exactly llm_provider and then llm_fallback_provider.

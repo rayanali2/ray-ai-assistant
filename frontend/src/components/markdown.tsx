@@ -111,11 +111,11 @@ export function Markdown({ content }: { content: string }) {
                 className="overflow-x-auto rounded-md border border-hud-border bg-hud-bg px-4 py-3"
               >
                 {block.language !== "" && (
-                  <span className="mb-2 block font-mono text-[10px] uppercase tracking-widest text-hud-muted">
+                  <span className="mb-2 block text-xs text-hud-muted">
                     {block.language}
                   </span>
                 )}
-                <code className="font-mono text-xs text-hud-text">{block.code}</code>
+                <code className="text-xs text-hud-text">{block.code}</code>
               </pre>
             );
 

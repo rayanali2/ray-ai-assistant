@@ -5,6 +5,7 @@ error here: the provider reports itself unconfigured and the registry picks the
 fallback.
 """
 
+import asyncio
 import math
 import time
 from collections.abc import AsyncIterator
@@ -121,12 +122,25 @@ def _unreachable(exc: Exception) -> ProviderUnavailableError:
     return ProviderUnavailableError(reason, provider="gemini")
 
 
-OVERLOAD_SECONDS = 300.0
+OVERLOAD_SECONDS = (300.0, 900.0, 3600.0)
+"""How long an overloaded model is left alone, for each time in a row it fails."""
+PATIENCE_SECONDS = 5.0
+"""How long someone in conversation waits for one model while another is free."""
 _OVERLOADED = "overloaded"
 
 # Default request deadline. 15 seconds is enough for a healthy Gemini response
 # while preventing a hung/overloaded model from blocking the fallback chain.
 DEFAULT_TIMEOUT_MS = 15_000
+
+
+async def _chain(
+    first: types.GenerateContentResponse | None,
+    rest: AsyncIterator[types.GenerateContentResponse],
+) -> AsyncIterator[types.GenerateContentResponse]:
+    if first is not None:
+        yield first
+        async for event in rest:
+            yield event
 
 
 class GeminiProvider(LLMProvider):
@@ -146,6 +160,7 @@ class GeminiProvider(LLMProvider):
             dict.fromkeys([model, *(m.strip() for m in fallback_models.split(",") if m.strip())])
         )
         self._cooldowns: dict[str, tuple[float, str]] = {}
+        self._overloads: dict[str, int] = {}
         # Disable SDK-level retries on 5xx/timeout: the registry already handles
         # fallback across providers. Retrying the same overloaded endpoint is what
         # produces the 60-90 second hangs for a simple greeting.
@@ -164,7 +179,10 @@ class GeminiProvider(LLMProvider):
         """Leave an overloaded model alone for a while. Google's free tier often has
         one model down and another answering at once."""
         if len(self._models) > 1:
-            self._cooldowns[model] = (time.monotonic() + OVERLOAD_SECONDS, _OVERLOADED)
+            times = self._overloads.get(model, 0)
+            self._overloads[model] = times + 1
+            rest = OVERLOAD_SECONDS[min(times, len(OVERLOAD_SECONDS) - 1)]
+            self._cooldowns[model] = (time.monotonic() + rest, _OVERLOADED)
         return error
 
     def _quota_error(self, model: str, exc: genai_errors.APIError) -> LLMError:
@@ -238,16 +256,29 @@ class GeminiProvider(LLMProvider):
             cached_tokens=usage.cached_content_token_count if usage else None,
         )
 
+    async def _open(
+        self, request: CompletionRequest, model: str, patience: float | None
+    ) -> tuple[types.GenerateContentResponse | None, AsyncIterator[types.GenerateContentResponse]]:
+        """Start a reply and wait for its first piece, which is what an overloaded
+        model never sends."""
+        async with asyncio.timeout(patience):
+            stream = await self._client.aio.models.generate_content_stream(
+                model=model, contents=_to_contents(request), config=_to_config(request)
+            )
+            events = aiter(stream)
+            return await anext(events, None), events
+
     async def stream(self, request: CompletionRequest) -> AsyncIterator[Chunk]:
         last: LLMError = RateLimitedError(self.cooldown_detail(), provider=self.name)
-        for model in self._available_models():
+        models = self._available_models()
+        for model in models:
             started = False
+            hurry = request.effort == "quick" and model != models[-1]
             try:
-                stream = await self._client.aio.models.generate_content_stream(
-                    model=model, contents=_to_contents(request), config=_to_config(request)
-                )
+                first, rest = await self._open(request, model, PATIENCE_SECONDS if hurry else None)
+                self._overloads.pop(model, None)
                 usage = None
-                async for event in stream:
+                async for event in _chain(first, rest):
                     usage = event.usage_metadata or usage
                     text = _text_of(event)
                     calls = tuple(

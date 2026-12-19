@@ -11,11 +11,19 @@ type Schemas = components["schemas"];
 
 export type Modality = Schemas["Modality"];
 
-/** Mirrors `ray.core.events`. All six are handled. */
+/** Mirrors `ray.core.events`. */
 export type StreamEvent =
   | { event: "trace"; stage: TraceStage; detail: Record<string, unknown> }
   | { event: "token"; text: string }
   | { event: "tool"; tool: string; status: "running" | "completed" | "failed" }
+  | {
+      event: "provider";
+      provider: string;
+      label: string;
+      status: ProviderPhase;
+      purpose: "agent" | "router" | "delegate";
+      detail: string;
+    }
   | { event: "approval"; invocation_id: string; tool: string; payload: Record<string, unknown> }
   | { event: "error"; message: string; retryable: boolean }
   | {
@@ -27,13 +35,25 @@ export type StreamEvent =
       duration_ms: number;
     };
 
-export type TraceStage = "routing" | "memory" | "agent" | "tool" | "compose";
+/** `failed` followed by another provider's `started` is a fallback, shown as one. */
+export type ProviderPhase = "started" | "answering" | "finished" | "failed";
+
+export type TraceStage =
+  | "routing"
+  | "memory"
+  | "notes"
+  | "provider"
+  | "agent"
+  | "tool"
+  | "compose";
 
 export interface SendOptions {
   message: string;
   conversationId: string | null;
   inputModality?: Modality;
   outputModality?: Modality;
+  /** Whoever the person picked to answer. Null lets Ray choose. */
+  provider?: string | null;
   signal?: AbortSignal;
 }
 
@@ -100,6 +120,7 @@ export async function sendMessage(options: SendOptions): Promise<ReadableStream<
       conversation_id: options.conversationId,
       input_modality: options.inputModality ?? "text",
       output_modality: options.outputModality ?? "text",
+      provider: options.provider ?? null,
     }),
     signal: options.signal,
   });
@@ -121,6 +142,12 @@ export function describeStage(stage: TraceStage, detail: Record<string, unknown>
       const count = Number(detail.count ?? 0);
       return count === 0 ? "No memories retrieved" : `Retrieved ${count} memories`;
     }
+    case "notes": {
+      const sources = Array.isArray(detail.sources) ? detail.sources : [];
+      return `Read ${sources.join(", ")}`;
+    }
+    case "provider":
+      return `${String(detail.failed)} failed, so ${String(detail.answered_by ?? "nobody")} answered: ${String(detail.reason)}`;
     case "routing": {
       const agents = Array.isArray(detail.agents) ? detail.agents : [];
       if (agents.length === 0) return "Executive answers directly";
@@ -129,8 +156,9 @@ export function describeStage(stage: TraceStage, detail: Record<string, unknown>
     case "agent": {
       const agent = String(detail.agent ?? "Ray");
       const provider = String(detail.provider ?? "model");
-      const composing = detail.composing ? " · composing" : "";
-      return `${agent} via ${provider}${composing}`;
+      return detail.composing
+        ? `${agent} combined the answers with ${provider}`
+        : `${agent} answered with ${provider}`;
     }
     case "tool": {
       const tools = Array.isArray(detail.tools) ? detail.tools : [detail.tool ?? "tool"];
@@ -144,6 +172,6 @@ export function describeStage(stage: TraceStage, detail: Record<string, unknown>
       if (detail.degraded_from) {
         return `${String(detail.degraded_from)} unavailable — used the fallback`;
       }
-      return `Composed in ${String(detail.duration_ms)}ms`;
+      return `Finished in ${(Number(detail.duration_ms) / 1000).toFixed(1)} s`;
   }
 }

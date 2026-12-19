@@ -215,7 +215,7 @@ export default function SettingsPage() {
                   value={preferencesJson}
                   onChange={(e) => setPreferencesJson(e.target.value)}
                   rows={6}
-                  className="w-full rounded-md border border-hud-border bg-hud-panel px-3 py-2 font-mono text-xs text-hud-text outline-none focus:border-hud-accent"
+                  className="w-full rounded-md border border-hud-border bg-hud-panel px-3 py-2 text-xs text-hud-text outline-none focus:border-hud-accent"
                 />
               </div>
               <div>
@@ -224,7 +224,7 @@ export default function SettingsPage() {
                   value={settingsJson}
                   onChange={(e) => setSettingsJson(e.target.value)}
                   rows={6}
-                  className="w-full rounded-md border border-hud-border bg-hud-panel px-3 py-2 font-mono text-xs text-hud-text outline-none focus:border-hud-accent"
+                  className="w-full rounded-md border border-hud-border bg-hud-panel px-3 py-2 text-xs text-hud-text outline-none focus:border-hud-accent"
                 />
               </div>
             </div>
@@ -255,7 +255,7 @@ export default function SettingsPage() {
             <ul className="grid gap-2 sm:grid-cols-2">
               {Object.entries(diagnostics.checks).map(([key, value]) => (
                 <li key={key} className="rounded-md border border-hud-border bg-hud-panel/50 p-2">
-                  <p className="text-[10px] uppercase tracking-wider text-hud-muted">{key}</p>
+                  <p className="text-xs text-hud-muted">{key}</p>
                   <p className="text-sm text-hud-text">{value}</p>
                 </li>
               ))}
@@ -302,7 +302,7 @@ export default function SettingsPage() {
           <p>Set RAY_NOTION_TOKEN on the backend, share pages via Connections, then add a Notion integration below and Check it. Refresh this page after connecting.</p>
         </div>
         <div className="mb-4 rounded-md border border-hud-border bg-hud-panel/50 p-4">
-          <h3 className="mb-2 font-mono text-[11px] uppercase tracking-widest text-hud-muted">Add integration</h3>
+          <h3 className="mb-2 text-xs text-hud-muted">Add integration</h3>
           <form onSubmit={handleCreate} className="flex flex-col gap-3">
             <div className="grid gap-3 sm:grid-cols-3">
               <select
@@ -372,7 +372,7 @@ export default function SettingsPage() {
                     <span className="text-sm font-medium text-hud-text">
                       {TYPE_LABELS[integration.type]} — {PROVIDER_LABELS[integration.provider] ?? integration.provider}
                     </span>
-                    <span className="font-mono text-[10px] uppercase text-hud-muted">{integration.status}</span>
+                    <span className="text-xs text-hud-muted">{integration.status}</span>
                   </div>
                   <p className="mt-0.5 text-xs text-hud-muted">
                     Last sync: {integration.last_sync ? new Date(integration.last_sync).toLocaleString() : "never"}
@@ -421,7 +421,7 @@ export default function SettingsPage() {
                     <p className="text-sm text-hud-text">{tool.name}</p>
                     <p className="text-xs text-hud-muted">{tool.description}</p>
                     {tool.side_effect && (
-                      <p className="text-[10px] text-hud-warn">Side-effecting tool — requires approval.</p>
+                      <p className="text-xs text-hud-warn">Side-effecting tool — requires approval.</p>
                     )}
                   </div>
                   <select

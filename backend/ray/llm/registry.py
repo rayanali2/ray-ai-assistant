@@ -9,7 +9,7 @@ Two ideas live here:
   sink so the person can see who failed and who answered instead.
 
 A provider the person named is *pinned*: if it fails, the turn fails. Answering as
-someone else would be a lie about who was asked (ADR-0018).
+someone else would be a lie about who was asked (ADR-0023).
 """
 
 import time

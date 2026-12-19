@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -210,6 +211,23 @@ async def test_an_overloaded_model_is_rested_and_the_next_one_answers(scripted, 
     assert (await anext(provider.stream(REQUEST))).text == "two"
     assert calls == ["primary", "lite", "lite"]
     assert provider.info().configured
+
+
+async def test_a_silent_model_does_not_hold_up_a_conversation(scripted, monkeypatch):
+    monkeypatch.setattr("ray.llm.providers.gemini.PATIENCE_SECONDS", 0.02)
+    provider, calls, _ = scripted({"primary": [["late"]], "lite": [["quick"]]})
+    answer = provider._client.aio.models.generate_content_stream
+
+    async def slow(*, model, **rest):
+        if model == "primary":
+            calls.append("primary")
+            await asyncio.sleep(5)
+        return await answer(model=model, **rest)
+
+    monkeypatch.setattr(provider._client.aio.models, "generate_content_stream", slow)
+    request = replace(REQUEST, effort="quick")
+    assert (await anext(provider.stream(request))).text == "quick"
+    assert calls == ["primary", "lite"]
 
 
 async def test_a_rejected_request_does_not_try_another_model(scripted):

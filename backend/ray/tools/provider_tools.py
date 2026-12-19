@@ -1,4 +1,4 @@
-"""Handing real work to another AI provider (ADR-0018).
+"""Handing real work to another AI provider (ADR-0023).
 
 Each call is pinned: the provider that was asked answers, or the call reports that it
 failed. Nothing here substitutes one model's answer for another's.

@@ -115,6 +115,8 @@ class VoiceSession:
         self.current_task: asyncio.Task[None] | None = None
         # Kept across turns so a spoken follow-up has something to follow.
         self.conversation_id: uuid.UUID | None = None
+        self.provider: str | None = None
+        """Who the person picked to answer, if anyone."""
 
     async def run(self, websocket: WebSocket) -> None:
         await websocket.accept()
@@ -152,6 +154,7 @@ class VoiceSession:
             if data.get("conversation_id"):
                 with contextlib.suppress(ValueError):
                     self.conversation_id = uuid.UUID(str(data["conversation_id"]))
+            self.provider = str(data["provider"])[:40] if data.get("provider") else None
             self.state = "listening"
             await self._send_state(websocket)
         elif msg_type == "stop":
@@ -228,6 +231,7 @@ class VoiceSession:
                 conversation_id=self.conversation_id,
                 input_modality=Modality.VOICE,
                 output_modality=Modality.VOICE,
+                provider=self.provider,
             )
 
             content_parts: list[str] = []
@@ -236,8 +240,7 @@ class VoiceSession:
             async for event in orchestrator.run(session, request, user_name):
                 if event.event == "token":
                     content_parts.append(event.text)
-                    continue
-                if event.event == "done":
+                elif event.event == "done":
                     speech_text = event.speech_text or ""
                     self.conversation_id = event.conversation_id
                 elif event.event == "error":

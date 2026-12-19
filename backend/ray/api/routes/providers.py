@@ -1,4 +1,4 @@
-"""AI accounts: what is connected, what is left, and what has been used (ADR-0018)."""
+"""AI accounts: what is connected, what is left, and what has been used (ADR-0023)."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
