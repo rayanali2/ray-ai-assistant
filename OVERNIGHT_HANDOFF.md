@@ -114,6 +114,11 @@ I could not take a picture of its window.
 * While testing, Ray once sent Grok an unrelated excerpt of about 840 characters from your
   notes, because matching was too loose. It is much stricter now. Grok and Devin were also
   loading your personal agent instructions, and that is closed off.
+* The everyday model sometimes said "Done" without doing anything. It is now told never to,
+  and ten test requests in a row were honest, but a model can still slip. Tasks, events and
+  the like always ask for approval first. If you were not asked, it did not happen, unless
+  you chose "Always allow" for it. Memories are the exception: Ray saves those by itself.
+* Marking a task done through Ray had never worked, even before tonight. It does now.
 * Grok can search the web but not open individual pages. Opening one asks for a permission
   nobody can give in the background, and that cancelled about a third of its answers.
 * Codex cannot be fully closed off. It always loads `~/.codex/AGENTS.md`, and Ray can only
