@@ -38,6 +38,8 @@ AGENTS: dict[str, AgentSpec] = {
             "memory.search",
             "tasks.list",
             "tasks.create",
+            "tasks.update",
+            "calendar.list",
             "projects.list",
             "feedback.create_improvement_task",
             "time.now",

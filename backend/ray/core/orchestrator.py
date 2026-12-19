@@ -12,6 +12,7 @@ import contextlib
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
+from datetime import datetime
 from typing import Any, cast
 
 import structlog
@@ -105,14 +106,31 @@ def _withheld(asked: tuple[ProviderEntry, ...]) -> tuple[str, ...]:
 
 def _briefing(ctx: AgentContext) -> str:
     """What a provider needs when it cannot see the conversation."""
-    task = addressing.read(ctx.message)[1]
-    parts = [f"Answer for yourself, in your own words: {task}"]
+    parts = [
+        f"{ctx.user_name} put this to several AI assistants at once, and you are one of them. "
+        "Give your own answer only. The others are being asked separately.\n\n"
+        f"{ctx.message}"
+    ]
     if ctx.history:
         recent = "\n".join(f"{m.role}: {m.content[:500]}" for m in ctx.history[-4:])
         parts.append(f"Recent conversation, for context:\n{recent}")
     if ctx.notes:
         parts.append(f"Possibly relevant notes:\n{ctx.notes}")
     return "\n\n".join(parts)
+
+
+def _unmentioned_failures(answers: list[dict[str, Any]], content: str) -> str:
+    """Who was asked and gave nothing, if the summary left them out."""
+    return " ".join(
+        f"{answer['provider']} did not answer: {answer['error']}."
+        for answer in answers
+        if not answer["ok"] and answer["provider"].lower() not in content.lower()
+    )
+
+
+def _local_time() -> str:
+    now = datetime.now().astimezone()
+    return f"{now:%A}, {now.day} {now:%B %Y, %H:%M %Z}"
 
 
 def _agent_instance(
@@ -275,6 +293,7 @@ class Orchestrator:
             providers=await provider_service.brief(session),
             answering_as=asked[0].label if len(asked) == 1 else "",
             withheld=_withheld(asked),
+            now=_local_time(),
         )
 
         agent_name = "executive"
@@ -322,6 +341,10 @@ class Orchestrator:
                     composing=True,
                 )
                 content, speech_text = self._last_answer
+                missing = _unmentioned_failures(answers, content)
+                if missing:
+                    yield TokenEvent(text=f"\n\n{missing}")
+                    content, speech_text = f"{content}\n\n{missing}", f"{speech_text} {missing}"
             elif not routing.agents:
                 agent = ExecutiveAgent(
                     self._providers,

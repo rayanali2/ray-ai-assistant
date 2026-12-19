@@ -33,18 +33,24 @@ class RoutingDecision:
     fan_out: bool = False
 
 
+# Only wording that clearly means the specialist. The Executive can do more than any of
+# them, including asking other AI accounts, so a loose match costs more than a missed one:
+# "class" is usually school, "run" is usually a command, "post" is usually mail.
 _KEYWORD_RULES: list[tuple[tuple[str, ...], str]] = [
-    (("teach", "explain", "learn", "how to", "what is", "tutorial"), "learning"),
-    (("debug", "code", "programming", "bug", "error", "function", "class", "refactor"), "coding"),
-    (("schedule", "plan", "week", "deadline", "calendar", "blocked"), "planning"),
-    (("research", "find out", "look up", "what does", "how does"), "research"),
-    (("workout", "gym", "exercise", "run", "training", "fitness"), "fitness"),
-    (("draft", "content", "post", "blog", "tweet", "thread", "video script"), "content"),
-    (("budget", "spend", "expense", "income", "money", "finance", "transaction"), "finance"),
+    (("teach me", "explain", "quiz me", "learn", "tutorial"), "learning"),
+    (("debug", "code", "programming", "bug", "bugs", "refactor", "github"), "coding"),
+    (("schedule", "plan my", "my week", "deadline", "deadlines", "calendar"), "planning"),
+    (("research", "find out", "look up", "notion"), "research"),
+    (("workout", "workouts", "gym", "fitness", "my run", "a run", "my training"), "fitness"),
+    (("blog", "tweet", "video script", "content idea", "content ideas"), "content"),
+    (
+        ("budget", "expense", "expenses", "income", "my spending", "i spent", "transactions"),
+        "finance",
+    ),
 ]
 
 
-# Whole words: "run" is a workout, "currently" and "Runway" are not.
+# Whole words: "code" is not in "barcode".
 _KEYWORD_PATTERNS = [
     (re.compile(rf"\b(?:{'|'.join(map(re.escape, keywords))})\b", re.IGNORECASE), agent)
     for keywords, agent in _KEYWORD_RULES

@@ -9,6 +9,7 @@ Specialists subclass this and provide a system prompt and the tool allow-list fr
 ``ray.agents.registry``.
 """
 
+import json
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
@@ -21,6 +22,10 @@ from ray.llm.registry import Degradation, ProviderRegistry
 from ray.tools.types import ToolResult
 
 MAX_TOOL_ROUNDS = 3
+_ALREADY = (
+    "You already have the result of {} with those arguments, above. Use it: answer, or call "
+    "the tool that does what was asked."
+)
 
 
 @dataclass
@@ -66,6 +71,8 @@ class ToolUsingAgent(Agent, ABC):
             )
         elif ctx.providers and any(t.startswith("providers.") for t in self.spec.tools):
             prompt += f"\n\n## Other AI providers you can ask\n\n{ctx.providers}"
+        if ctx.now:
+            prompt += f"\n\nIt is {ctx.now}."
         if ctx.output_modality is Modality.VOICE:
             prompt += (
                 "\n\n## This answer will be spoken aloud\n\n"
@@ -79,6 +86,7 @@ class ToolUsingAgent(Agent, ABC):
         allowed = tuple(name for name in self.spec.tools if not name.startswith(ctx.withheld))
 
         answer = ""
+        made: set[str] = set()
         for round_number in range(MAX_TOOL_ROUNDS + 1):
             last_round = round_number == MAX_TOOL_ROUNDS
             request = CompletionRequest(
@@ -107,6 +115,12 @@ class ToolUsingAgent(Agent, ABC):
                 yield AgentToken(text="\n\n")
 
             for call in calls:
+                same = f"{call.name} {json.dumps(call.arguments, sort_keys=True, default=str)}"
+                if same in made:
+                    # Small models sometimes ask again instead of reading the result.
+                    conversation.append(LLMMessage(role="user", content=_ALREADY.format(call.name)))
+                    continue
+                made.add(same)
                 result = await ctx.tools.call(call.name, call.arguments, allowed=allowed)
                 conversation.append(
                     LLMMessage(role="user", content=self._render_tool_result(result))

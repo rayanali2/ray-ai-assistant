@@ -21,6 +21,12 @@ MAX_ANSWER_CHARS = 12_000
 
 _NAMES = ", ".join(entry.name for entry in CATALOG)
 _BRIEF = "You are answering on behalf of Ray, a personal assistant. Do the task and report back."
+# Some models claim to have opened a file or run a command, and make up the result.
+_HONEST = (
+    " You cannot see this computer's files, run commands, or use the person's accounts from "
+    "here. If the task needs that, say you cannot do it. Never claim to have done something "
+    "you did not do, and never make up its result."
+)
 
 
 async def ask_provider(
@@ -29,7 +35,7 @@ async def ask_provider(
     *,
     workspace: Path | None = None,
     can_edit: bool = False,
-    system: str = _BRIEF,
+    system: str = _BRIEF + _HONEST,
 ) -> dict[str, object]:
     """One provider's own answer, or the reason it gave none."""
     request = CompletionRequest(

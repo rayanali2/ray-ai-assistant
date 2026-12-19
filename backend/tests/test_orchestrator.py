@@ -16,6 +16,7 @@ from ray.core.events import (
     ProviderEvent,
     StreamEvent,
     TokenEvent,
+    ToolStreamEvent,
     TraceStreamEvent,
 )
 from ray.core.orchestrator import Orchestrator
@@ -151,6 +152,17 @@ async def test_several_providers_are_asked_and_a_failure_among_them_is_reported(
     notes = composer.calls[0].messages[-2].content
     assert "Claude says yes" in notes
     assert "Grok" in notes and "Failed to answer: down" in notes
+    # The summary left Grok out, so Ray says it.
+    assert events[-1].speech_text == "Together Grok did not answer: down."
+
+
+async def test_a_tool_asked_for_again_with_the_same_arguments_runs_once(session, user_id):
+    model = FakeProvider(["Done"], name="mock", tool_routing={"date.today": {}})
+    events = await _collect(_orchestrator(model), session, _request(user_id, "Is it a weekend?"))
+
+    ran = [e for e in events if isinstance(e, ToolStreamEvent) and e.status == "running"]
+    assert len(model.calls) > 2 and len(ran) == 1
+    assert "already have the result" in model.calls[-1].messages[-1].content
 
 
 async def test_abandoning_a_turn_stops_the_provider(session, user_id):
