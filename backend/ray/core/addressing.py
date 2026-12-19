@@ -34,6 +34,40 @@ _PATTERNS = tuple(
 )
 
 
+# What speech recognition writes for names it does not expect. Only corrected where a
+# provider is being addressed, so a person called Devon keeps their name elsewhere.
+_MISHEARD = {
+    "grock": "Grok",
+    "groc": "Grok",
+    "groq": "Grok",
+    "devon": "Devin",
+    "claud": "Claude",
+    "clawed": "Claude",
+    "codecs": "Codex",
+    "kodex": "Codex",
+}
+_HEARD = re.compile(
+    rf"({_OPENING}(?:ask|have|get|use|tell)(?:ed)?\s+|^\s*)({'|'.join(_MISHEARD)})\b"
+    r"(?=(?P<after>.?))",
+    re.IGNORECASE,
+)
+
+
+def heard(message: str) -> str:
+    """A spoken message with misheard provider names put right."""
+
+    def fix(match: re.Match[str]) -> str:
+        opening, name = match[1], match[2]
+        if not opening.strip() and match["after"] != ",":
+            return match[0]
+        return (
+            re.sub(r"asked(\s+)$", r"ask\1", opening, flags=re.IGNORECASE)
+            + (_MISHEARD[name.lower()])
+        )
+
+    return _HEARD.sub(fix, message, count=1)
+
+
 def asked_for(message: str) -> tuple[ProviderEntry, ...]:
     return read(message)[0]
 

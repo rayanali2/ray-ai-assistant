@@ -10,7 +10,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ray.config import Settings
-from ray.core.addressing import asked_for, read
+from ray.core.addressing import asked_for, heard, read
 from ray.llm.base import (
     Completion,
     CompletionRequest,
@@ -67,6 +67,24 @@ def test_only_a_clear_instruction_picks_a_provider(message: str, expected: list[
 )
 def test_the_task_is_passed_on_without_the_address(message: str, task: str) -> None:
     assert read(message)[1] == task
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("Ask Grock what is new today.", ["grok_cli"]),
+        ("Asked Devon to plan the login page", ["devin_cli"]),
+        ("Hey Ray, ask claud to review this", ["claude_cli"]),
+        ("Groq, what are people saying?", ["grok_cli"]),
+        ("Ask anti-gravity for a summary", ["antigravity_cli"]),
+        ("Devon is visiting on Sunday", []),
+        ("What time is dinner with Devon?", []),
+    ],
+)
+def test_names_misheard_in_speech_still_reach_the_right_provider(
+    message: str, expected: list[str]
+) -> None:
+    assert [entry.name for entry in asked_for(heard(message))] == expected
 
 
 TOOL = ToolSpec(

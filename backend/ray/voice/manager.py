@@ -20,7 +20,8 @@ from ray.config import Settings, get_settings
 from ray.core.contracts import RayRequest
 from ray.core.orchestrator import Orchestrator
 from ray.domain.enums import Modality
-from ray.services import user_service
+from ray.llm.catalog import CATALOG
+from ray.services import user_service, workspace_service
 from ray.voice.base import SpeechRequest, VoiceError
 from ray.voice.providers.local import LocalSpeechToText, LocalTextToSpeech, LocalWakeWord
 
@@ -57,6 +58,12 @@ class VoiceManager:
         return LocalSpeechToText(
             model_name=self.settings.stt_model,
             language=self.settings.stt_language,
+            names=[
+                *(word.capitalize() for word in self.settings.wake_words),
+                *(entry.label for entry in CATALOG),
+                "Codex",
+                *workspace_service.projects(self.settings),
+            ],
         )
 
     def _build_tts(self) -> LocalTextToSpeech:

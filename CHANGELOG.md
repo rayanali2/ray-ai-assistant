@@ -28,6 +28,10 @@ derive their app version from the `v*` tag independently.
   diagnostics and explicit mock notices for agent replies only.
 * Trace attribution uses the actual answering provider, not the configured primary.
 * Documentation reconciled with current bootstrap, voice privacy and release behavior.
+* Fixed: marking a task done, or changing one, always failed after you approved it.
+* Fixed: spoken names such as "Claude" and "Grok" were misheard as "clock" and "Grock".
+* Fixed: searching your notes on request ignored the vault set in `.env`.
+* Approvals name the task and date in words, and no longer cover the answer to a newer question.
 
 ## [0.2.1]
 

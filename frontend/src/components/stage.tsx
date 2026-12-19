@@ -44,7 +44,7 @@ const FLOW: Record<ProviderActivity["phase"], OrbitNode["flow"]> = {
  */
 export function Stage({ restored }: { restored: RestoredConversation | null }) {
   const chat = useChat(restored ?? undefined);
-  const { health, user, pendingApprovals, refreshApprovals, delegate, outcome, setOutcome } = useDashboard();
+  const { health, user, approvals, refreshApprovals, delegate, outcome, setOutcome } = useDashboard();
   const accounts = useProviders();
   const anchor = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<string | null>(null);
@@ -52,21 +52,30 @@ export function Stage({ restored }: { restored: RestoredConversation | null }) {
   const [sheet, setSheet] = useState<"conversation" | "usage" | null>(null);
   const [menu, setMenu] = useState(false);
 
+  // A request left unanswered steps back when the next question is asked, so it never
+  // covers a new answer. It stays one tap away.
+  const [aside, setAside] = useState<string[]>([]);
+  const facing = approvals.filter((item) => !aside.includes(item.id));
+  const begin = useCallback(() => {
+    setOutcome(null);
+    setAside(approvals.map((item) => item.id));
+  }, [approvals, setOutcome]);
+
   const asked = picked === "notes" ? null : picked;
   const { send } = chat;
   const say = useCallback(
     (message: string, spoken = false) => {
-      setOutcome(null);
+      begin();
       void send(message, spoken ? "voice" : "text", asked);
     },
-    [send, asked, setOutcome],
+    [send, asked, begin],
   );
 
   const context = useRef({ conversation_id: chat.conversationId, provider: asked });
   context.current = { conversation_id: chat.conversationId, provider: asked };
   const voice = useVoice({
     onRequest: (text) => say(text, true),
-    onTurn: (text) => { setOutcome(null); chat.beginVoiceTurn(text, asked); },
+    onTurn: (text) => { begin(); chat.beginVoiceTurn(text, asked); },
     onEvent: chat.receiveVoiceEvent,
     turnContext: () => context.current,
     wakeWordEnabled: health?.voice?.wake_word_enabled ?? false,
@@ -133,7 +142,7 @@ export function Stage({ restored }: { restored: RestoredConversation | null }) {
     health?.status !== "ok" ? "offline"
     : voiceState === "listening" || voiceState === "speaking" ? voiceState
     : busy ? "thinking"
-    : pendingApprovals > 0 ? "approval"
+    : facing.length > 0 ? "approval"
     : voiceState;
 
   const notesReady = health?.diagnostics?.notes === "connected";
@@ -172,7 +181,7 @@ export function Stage({ restored }: { restored: RestoredConversation | null }) {
       <AiOrchestrationOrbit className="stage-orbit" nodes={nodes} selected={picked} onSelect={setPicked} anchor={anchor} />
 
       <section className="stage-words" aria-live="polite">
-        {pendingApprovals > 0 && !chat.sending ? <ApprovalQueue /> : (
+        {facing.length > 0 && !chat.sending ? <ApprovalQueue items={facing} /> : (
           <Words
             chat={chat}
             heard={voice.transcript}
@@ -181,6 +190,11 @@ export function Stage({ restored }: { restored: RestoredConversation | null }) {
             outcome={outcome}
             problem={voice.error ?? cannedWarning(health)}
           />
+        )}
+        {facing.length === 0 && approvals.length > 0 && !busy && !active && (
+          <button type="button" className="text-button words-waiting" onClick={() => setAside([])}>
+            {approvals.length === 1 ? "1 request is waiting for you" : `${approvals.length} requests are waiting for you`}
+          </button>
         )}
       </section>
 

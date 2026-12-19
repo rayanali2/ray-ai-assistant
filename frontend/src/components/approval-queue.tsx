@@ -7,23 +7,25 @@ import { useDashboard } from "@/components/dashboard-context";
 import type { components } from "@/lib/api-types";
 import { describeOutcome, describeRequest } from "@/lib/approvals";
 
+type Invocation = components["schemas"]["ToolInvocationRead"];
+
 /**
  * Pending tool approvals that need a human decision (ADR-0014).
  *
  * The list is fetched once by the dashboard context and refreshed after every
  * decision, so the core stays in sync with the queue.
  */
-export function ApprovalQueue() {
+export function ApprovalQueue({ items }: { items: Invocation[] }) {
   const router = useRouter();
-  const { approvals, refreshApprovals, pendingApprovals, setDelegate, setOutcome } = useDashboard();
+  const { refreshApprovals, setDelegate, setOutcome } = useDashboard();
   const [acting, setActing] = useState<Set<string>>(new Set());
   const [failure, setFailure] = useState<string | null>(null);
 
-  if (pendingApprovals === 0) return null;
+  if (items.length === 0) return null;
 
   async function decide(id: string, action: "approve" | "reject", alwaysAllow = false) {
     setActing((prev) => new Set(prev).add(id));
-    const provider = approvals.find((item) => String(item.id) === id)?.payload.provider;
+    const provider = items.find((item) => String(item.id) === id)?.payload.provider;
     if (action === "approve" && typeof provider === "string") setDelegate(provider);
     try {
       const response = await fetch(`/api/approvals/${id}/${action}`, {
@@ -54,7 +56,7 @@ export function ApprovalQueue() {
     <section className="approvals" aria-label="Waiting for your approval">
       {typeof failure === "string" && <p role="alert" className="note-error">{failure}</p>}
       <ul>
-        {approvals.map((item) => (
+        {items.map((item) => (
           <ApprovalItem key={String(item.id)} item={item} acting={acting} onDecide={decide} />
         ))}
       </ul>
@@ -67,13 +69,13 @@ function ApprovalItem({
   acting,
   onDecide,
 }: {
-  item: components["schemas"]["ToolInvocationRead"];
+  item: Invocation;
   acting: Set<string>;
   onDecide: (id: string, action: "approve" | "reject", alwaysAllow?: boolean) => void;
 }) {
   const id = String(item.id);
   const busy = acting.has(id);
-  const { title, details } = describeRequest(item.tool_name, item.payload);
+  const { title, details } = describeRequest(item.tool_name, item.payload, item.names);
   return (
     <li>
       <h3>{title}</h3>

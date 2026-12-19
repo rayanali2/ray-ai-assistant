@@ -389,6 +389,8 @@ class ToolInvocationRead(ORMModel):
     conversation_id: uuid.UUID | None
     created_at: datetime
     decided_at: datetime | None
+    names: dict[str, str] = Field(default_factory=dict)
+    """What the ids in ``payload`` refer to. Nobody can approve a change to a UUID."""
 
 
 class ApprovalDecision(BaseModel):

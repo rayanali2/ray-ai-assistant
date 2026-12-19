@@ -2,6 +2,7 @@
 
 import uuid
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,7 +14,8 @@ from ray.core.orchestrator import Orchestrator
 from ray.integrations.knowledge import ObsidianAdapter
 from ray.integrations.vault import VaultIndex, redact
 from ray.llm.registry import ProviderRegistry
-from ray.services import knowledge_service
+from ray.services import integration_service, knowledge_service
+from ray.tools.manager import ToolContext, get_manager
 from tests.fakes import FakeProvider
 
 
@@ -135,3 +137,19 @@ async def test_a_turn_carries_only_notes_that_match_within_the_budget(
     traced = next(e for e in events if isinstance(e, TraceStreamEvent) and e.stage == "notes")
     assert traced.detail["sources"] == ["Projects/Greenhouse.md"]
     assert "March" not in str(traced.detail)
+
+
+async def test_a_deliberate_search_uses_the_vault_from_the_settings(
+    session: AsyncSession, user_id: uuid.UUID, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = Settings(obsidian_vault=str(root), obsidian_exclude=["Inbox"])
+    monkeypatch.setattr(integration_service, "get_settings", lambda: settings)
+    ctx = ToolContext(session=session, user_id=user_id)
+
+    async def call(name: str, arguments: dict[str, object]) -> dict[str, Any]:
+        return dict((await get_manager().invoke(ctx, name, arguments, allowed=(name,))).data)
+
+    found = await call("knowledge.search", {"query": "irrigation deadline"})
+    assert found["matches"][0]["path"] == "Projects/Greenhouse.md"
+    note = await call("knowledge.read", {"path": "Projects/Greenhouse.md"})
+    assert "4 March" in note["content"]

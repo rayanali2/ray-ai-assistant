@@ -4823,6 +4823,13 @@
               }
             ],
             "title": "Decided At"
+          },
+          "names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Names"
           }
         },
         "type": "object",

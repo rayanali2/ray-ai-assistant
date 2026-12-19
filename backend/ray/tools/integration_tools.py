@@ -40,6 +40,19 @@ async def _github_adapter(ctx: ToolContext) -> GitHubAdapter:
     raise ServiceError("GitHub is not available.")
 
 
+async def _vault(ctx: ToolContext) -> ObsidianAdapter:
+    """The vault added in Ray, or else the one in ``.env`` that answers already draw on."""
+    fallback = integration_service.IntegrationAdapterConfig(
+        type=IntegrationType.KNOWLEDGE, provider="obsidian"
+    )
+    adapter = await integration_service.resolve_adapter(
+        ctx.session, ctx.user_id, IntegrationType.KNOWLEDGE, "obsidian", fallback=fallback
+    )
+    if isinstance(adapter, ObsidianAdapter):
+        return adapter
+    raise ServiceError("Notes are not connected.")
+
+
 def _github_repo(arguments: dict[str, object]) -> str:
     repo = str(arguments.get("repo", "")).strip()
     if not repo:
@@ -109,12 +122,8 @@ async def _knowledge_search(ctx: ToolContext, arguments: dict[str, object]) -> d
     query = str(arguments.get("query", "")).strip()
     if not query:
         raise ServiceError("query is required.")
-    adapter = await integration_service.resolve_adapter(
-        ctx.session, ctx.user_id, IntegrationType.KNOWLEDGE, "obsidian"
-    )
-    if not isinstance(adapter, ObsidianAdapter):
-        raise ServiceError("No Obsidian vault configured. Add a knowledge integration.")
-    result = await adapter.search(query, limit=int(str(arguments.get("limit") or 10)))
+    adapter = await _vault(ctx)
+    result = await adapter.search(query, limit=int(str(arguments.get("limit") or 5)))
     return _normalise(result)
 
 
@@ -122,11 +131,7 @@ async def _knowledge_read(ctx: ToolContext, arguments: dict[str, object]) -> dic
     path = str(arguments.get("path", "")).strip()
     if not path:
         raise ServiceError("path is required.")
-    adapter = await integration_service.resolve_adapter(
-        ctx.session, ctx.user_id, IntegrationType.KNOWLEDGE, "obsidian"
-    )
-    if not isinstance(adapter, ObsidianAdapter):
-        raise ServiceError("No Obsidian vault configured. Add a knowledge integration.")
+    adapter = await _vault(ctx)
     result = await adapter.get_note(path)
     return _normalise(result)
 
@@ -237,7 +242,7 @@ INTEGRATION_TOOLS: tuple[Tool, ...] = (
             "type": "object",
             "properties": {
                 "query": _string("What to search for."),
-                "limit": {"type": "integer", "default": 10},
+                "limit": {"type": "integer", "default": 5},
             },
             "required": ["query"],
         },

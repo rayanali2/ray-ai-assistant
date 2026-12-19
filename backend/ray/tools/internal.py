@@ -107,17 +107,15 @@ async def _tasks_update(ctx: ToolContext, arguments: dict[str, object]) -> dict[
     task_id = _uuid(arguments, "task_id")
     if task_id is None:
         raise ServiceError("task_id is required.")
-    status = arguments.get("status")
-    priority = arguments.get("priority")
+    # Only what was asked for: a field sent as null would blank it.
+    changes = {
+        field: arguments[field] for field in ("status", "priority", "title") if arguments.get(field)
+    }
     task = await task_service.update_task(
         ctx.session,
         ctx.user_id,
         task_id,
-        TaskUpdate(
-            status=TaskStatus(status) if isinstance(status, str) and status else None,
-            priority=TaskPriority(priority) if isinstance(priority, str) and priority else None,
-            title=str(arguments["title"]) if arguments.get("title") else None,
-        ),
+        TaskUpdate.model_validate(changes),
     )
     if task is None:
         raise ServiceError("That task does not exist.")
@@ -168,6 +166,18 @@ async def _calendar_create(ctx: ToolContext, arguments: dict[str, object]) -> di
         ),
     )
     return {"event": event.model_dump(mode="json")}
+
+
+def _describe_update(arguments: dict[str, object]) -> str:
+    """Said aloud, so it leaves out the id. The approval card names the task."""
+    if arguments.get("status") == TaskStatus.DONE.value:
+        return "Mark the task as done"
+    changes = [
+        f"{field} to {arguments[field]!r}"
+        for field in ("title", "status", "priority")
+        if arguments.get(field)
+    ]
+    return f"Change the task's {' and '.join(changes)}" if changes else "Update the task"
 
 
 def _describe_event(arguments: dict[str, object]) -> str:
@@ -330,7 +340,7 @@ INTERNAL_TOOLS: tuple[Tool, ...] = (
         },
         handler=_tasks_update,
         side_effect=True,
-        summarise=lambda args: f"Update task {args.get('task_id', '')}",
+        summarise=_describe_update,
     ),
     Tool(
         name="projects.list",

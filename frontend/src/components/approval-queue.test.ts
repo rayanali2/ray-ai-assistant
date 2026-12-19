@@ -8,10 +8,8 @@ const { refresh, refreshApprovals, setState, dashboard } = vi.hoisted(() => ({
   refresh: vi.fn(),
   refreshApprovals: vi.fn().mockResolvedValue(undefined),
   dashboard: {
-    pendingApprovals: 1,
     setDelegate: () => {},
     setOutcome: () => {},
-    approvals: [{ id: "pending-task", tool_name: "tasks.create", payload: {}, side_effect: true }],
   },
 }));
 
@@ -24,6 +22,8 @@ vi.mock("react", async (importOriginal) => ({
   useState: () => [new Set<string>(), setState],
 }));
 
+const item = { id: "pending-task", tool_name: "tasks.create", payload: {}, side_effect: true } as Parameters<typeof ApprovalQueue>[0]["items"][number];
+
 type Decide = (id: string, action: "approve" | "reject", alwaysAllow?: boolean) => Promise<void>;
 
 function findDecision(node: ReactNode): Decide | undefined {
@@ -35,7 +35,7 @@ function findDecision(node: ReactNode): Decide | undefined {
 }
 
 function decision() {
-  const decide = findDecision(ApprovalQueue());
+  const decide = findDecision(ApprovalQueue({ items: [item] }));
   if (!decide) throw new Error("Expected a pending approval decision handler");
   return decide;
 }
@@ -43,7 +43,6 @@ function decision() {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal("React", React);
-  dashboard.pendingApprovals = 1;
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -88,10 +87,9 @@ describe("approval dashboard refresh", () => {
   });
 
   it("renders nothing and makes no requests for an empty queue", () => {
-    dashboard.pendingApprovals = 0;
     const fetcher = vi.fn();
     vi.stubGlobal("fetch", fetcher);
-    expect(ApprovalQueue()).toBeNull();
+    expect(ApprovalQueue({ items: [] })).toBeNull();
     expect(fetcher).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
   });

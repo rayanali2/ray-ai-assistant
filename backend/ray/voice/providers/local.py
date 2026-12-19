@@ -13,7 +13,7 @@ import asyncio
 import io
 import os
 import wave
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -151,9 +151,12 @@ class LocalSpeechToText:
         language: str | None = None,
         device: str = "cpu",
         compute_type: str = "int8",
+        names: Sequence[str] = (),
     ) -> None:
         self.model_name = model_name
         self.language = language
+        self.names = tuple(names)
+        """Proper names to expect. Without them "Claude" is heard as "clock"."""
         self.device = device
         self.compute_type = compute_type
         self._model: _Lazy | None = None
@@ -184,6 +187,7 @@ class LocalSpeechToText:
             language=self.language,
             vad_filter=True,
             condition_on_previous_text=False,
+            hotwords=", ".join(self.names) or None,
         )
         text = "".join(segment.text for segment in segments)
         return Transcript(

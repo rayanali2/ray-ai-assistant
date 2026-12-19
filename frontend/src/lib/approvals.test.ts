@@ -10,9 +10,17 @@ describe("approval wording", () => {
   });
   it("hides no value of any other tool", () => {
     expect(describeRequest("calendar.create", { title: "Dentist", attendees: ["a"], notes: null })).toEqual({
-      title: "Calendar create?",
+      title: "Create event?",
       details: [["Title", "Dentist"], ["Attendees", '["a"]']],
     });
+  });
+  it("reads like a sentence, with dates a person can read", () => {
+    const { title, details } = describeRequest("tasks.create", { title: "Buy milk", deadline: "2026-12-20T12:00:00" });
+    expect(title).toBe("Create task?");
+    expect(details[1]?.[1]).toContain("Sunday");
+    expect(details[1]?.[1]).toContain("December 20");
+    expect(describeRequest("tasks.update", { task_id: "a-1", status: "done" }, { task_id: "Buy milk" }).details).toEqual([["Task", "Buy milk"], ["Status", "done"]]);
+    expect(describeRequest("content.create_idea", {}).title).toBe("Create idea?");
   });
 });
 

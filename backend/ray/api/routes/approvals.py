@@ -73,7 +73,7 @@ async def approve_invocation(
 
     return ApprovalOutcome(
         invocation=ToolInvocationRead.model_validate(invocation),
-        message=f"{tool.summary(invocation.payload)} ran successfully.",
+        message="That's done.",
     )
 
 

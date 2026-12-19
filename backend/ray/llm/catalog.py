@@ -82,7 +82,7 @@ CATALOG: tuple[ProviderEntry, ...] = (
         label="Antigravity",
         plan="Google AI Pro, through the Antigravity CLI",
         good_at="Gemini's strongest models on a Google AI Pro plan",
-        aliases=("antigravity", "anti gravity", "google ai pro"),
+        aliases=("antigravity", "anti gravity", "anti-gravity", "google ai pro"),
         connect="brew install --cask antigravity-cli, then agy login",
     ),
     ProviderEntry(

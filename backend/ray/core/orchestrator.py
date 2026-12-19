@@ -42,7 +42,7 @@ from ray.core.events import (
     TraceStreamEvent,
 )
 from ray.db.session import get_sessionmaker
-from ray.domain.enums import MessageRole
+from ray.domain.enums import MessageRole, Modality
 from ray.llm.base import LLMError, ProviderUnavailableError
 from ray.llm.catalog import BY_NAME, ProviderEntry, label_for
 from ray.llm.registry import (
@@ -90,7 +90,8 @@ def _provider_event(activity: Activity) -> ProviderEvent:
 def _who_was_asked(request: RayRequest) -> tuple[ProviderEntry, ...]:
     """A name in the sentence wins: a choice in the interface stays on between requests,
     and this one was made just now."""
-    named = addressing.asked_for(request.message)
+    spoken = request.input_modality is Modality.VOICE
+    named = addressing.asked_for(addressing.heard(request.message) if spoken else request.message)
     if named or not request.provider:
         return named
     entry = BY_NAME.get(request.provider)

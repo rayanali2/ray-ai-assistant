@@ -14,7 +14,8 @@ from ray.config import get_settings
 from ray.domain.enums import Modality
 from ray.integrations.knowledge import NotionAdapter
 from ray.llm.registry import ProviderRegistry
-from ray.services import integration_service, tool_service
+from ray.schemas import TaskCreate
+from ray.services import integration_service, task_service, tool_service
 from ray.tools.manager import AgentToolbox, ToolContext, get_manager
 from tests.fakes import FakeProvider
 
@@ -123,3 +124,24 @@ async def test_research_append_requests_approval_before_writing(
             assert len(children) == 1
             assert children[0]["paragraph"]["rich_text"][0]["text"]["content"] == payload["content"]
         assert not await tool_service.list_pending(session, user_id)
+
+
+async def test_an_approval_names_the_task_it_would_change(
+    session: AsyncSession, user_id: uuid.UUID, auth_client: httpx.AsyncClient
+) -> None:
+    task = await task_service.create_task(session, user_id, TaskCreate(title="Buy milk"))
+    asked = await get_manager().invoke(
+        ToolContext(session=session, user_id=user_id),
+        "tasks.update",
+        {"task_id": str(task.id), "status": "done"},
+        allowed=("tasks.update",),
+    )
+
+    assert asked.data["summary"] == "Mark the task as done"
+    [pending] = (await auth_client.get("/approvals")).json()
+    assert pending["names"] == {"task_id": "Buy milk"}
+
+    done = await auth_client.post(f"/approvals/{pending['id']}/approve", json={})
+    assert done.status_code == 200
+    changed = done.json()["invocation"]["result"]["task"]
+    assert (changed["title"], changed["status"]) == ("Buy milk", "done")

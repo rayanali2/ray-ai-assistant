@@ -131,6 +131,7 @@ code { font-size: .92em; color: var(--ion); }
 }
 .words-answer > div, .words-answer h3 { font-size: inherit; line-height: inherit; }
 .words-answer[data-short] { width: auto; max-width: 52ch; text-align: center; font-size: clamp(18px, 1.9vw, 23px); font-stretch: 106%; line-height: 1.4; text-wrap: balance; }
+.words-waiting { flex: none; margin: 0; color: var(--ember); }
 
 /* The controls. */
 .stage-controls { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 10px 20px max(26px, env(safe-area-inset-bottom)); }

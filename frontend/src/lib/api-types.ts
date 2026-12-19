@@ -1641,6 +1641,10 @@ export interface components {
             created_at: string;
             /** Decided At */
             decided_at: string | null;
+            /** Names */
+            names?: {
+                [key: string]: string;
+            };
         };
         /** ToolPermissionRead */
         ToolPermissionRead: {
