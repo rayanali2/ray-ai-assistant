@@ -133,9 +133,14 @@ Request example:
   "conversation_id": "0f9a…",
   "input_modality": "text",
   "output_modality": "text",
-  "project_id": null
+  "project_id": null,
+  "provider": null
 }
 ```
+
+`provider` pins an account (`claude_cli`, `codex_cli`, `grok_cli`, `devin_cli`, `gemini`,
+`antigravity_cli`, `ollama`). A name in the message wins over it. A pinned account is never
+replaced: if it fails, the turn ends in an `error` event.
 
 `conversation_id` is optional; omitting it starts a new conversation, and an unknown id
 also starts a new one rather than returning 404 — losing the user's message to a stale
@@ -149,6 +154,7 @@ event: trace     data: {"event":"trace","stage":"memory","detail":{"count":0}}
 event: trace     data: {"event":"trace","stage":"routing","detail":{"agent":"executive","mode":"single-agent"}}
 event: trace     data: {"event":"trace","stage":"agent","detail":{"agent":"executive","provider":"gemini"}}
 event: token     data: {"event":"token","text":"Next you should "}
+event: provider  data: {"event":"provider","provider":"grok_cli","label":"Grok","status":"started","purpose":"delegate","detail":""}
 event: tool      data: {"event":"tool","tool":"github.read_repo","status":"running"}
 event: approval  data: {"event":"approval","invocation_id":"…","tool":"calendar.create_event","payload":{}}
 event: trace     data: {"event":"trace","stage":"compose","detail":{"duration_ms":812}}
@@ -160,8 +166,9 @@ Notes that matter to a client implementation:
 
 * The event name appears in both the SSE `event:` field and the JSON body. The former is
   what a parser dispatches on; the latter survives logging and replay of raw JSON.
-* `tool` and `approval` are defined but not emitted until Phase 4/5. A client should
-  handle all six from the start.
+* `provider` reports a real call: `started`, `answering`, `finished` or `failed`.
+  `purpose` is `agent`, `router` or `delegate`. A `failed` followed by another account's
+  `started` is a fallback, and a client should say so.
 * **Failures after the stream opens arrive as an `error` event, not an HTTP status** —
   the status line was already sent. A non-200 from this endpoint therefore only ever
   means auth (401) or validation (422).
@@ -181,9 +188,7 @@ anything unusable is unusable, e.g.:
 [
   {"name": "gemini", "model": "gemini-flash-latest", "configured": false,
    "detail": "RAY_GEMINI_API_KEY is not set"},
-  {"name": "ollama", "model": "llama3.2", "configured": true, "detail": ""},
-  {"name": "mock",   "model": "mock",     "configured": true,
-   "detail": "Canned responses; no model is being called."}
+  {"name": "ollama", "model": "llama3.2", "configured": true, "detail": ""}
 ]
 ```
 
@@ -446,6 +451,21 @@ suspends the tool loop until the decision arrives.
 
 ---
 
+# Provider API
+
+```
+GET  /providers                  # every account: state, limits, last success and failure
+GET  /providers/usage?days=7     # calls and tokens per account and per day
+POST /providers/limits/refresh   # asks accounts that report an allowance; spends none
+POST /providers/{name}/verify    # one small real request
+PUT  /providers/{name}/limit     # an allowance the owner typed in
+```
+
+`state` becomes `connected` only after a real request succeeded. Each limit says whether it
+was reported by the account or entered by hand.
+
+---
+
 # 10. Voice API
 
 Purpose:
@@ -461,6 +481,9 @@ POST /voice/tts          -- text -> audio       (Piper, local)
 
 WS   /voice/stream       -- streamed audio after wake-word activation
 ```
+
+The first message on `/voice/stream` may carry `conversation_id` and `provider`. The same
+events as `/chat/message` are forwarded over the socket while the turn runs.
 
 Wake-word detection runs in the client and never streams audio before activation.
 

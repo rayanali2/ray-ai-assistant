@@ -100,13 +100,15 @@ From the repository root, after installing development dependencies:
 
 ```sh
 (cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy ray scripts && uv run lint-imports)
-(cd backend && RAY_DATABASE_URL=postgresql+asyncpg://ray:ray@localhost:5433/ray_test uv run pytest -q)
+(cd backend && RAY_TEST_DATABASE_URL=postgresql+asyncpg://ray:ray@localhost:5433/ray_test uv run pytest -q)
 (cd frontend && pnpm lint && pnpm typecheck && pnpm test)
 (cd desktop && pnpm test)
 ```
 
 Tests must use the dedicated `ray_test` database, never a checkout's personal `ray`
-database. Google/Notion HTTP and Gemini quota behavior use mocks; passing tests do
+database. They drop every table, so they refuse to start against any database whose name
+does not end in `_test`. Provider programs are replaced by stand-in scripts; use Test on the
+Usage screen to check a real account. Google/Notion HTTP and Gemini quota behavior use mocks; passing tests do
 not verify real OAuth consent, account permissions, or live model quotas.
 
 Before considering a feature complete:

@@ -181,11 +181,19 @@ Ray must be honest about this.
 
 * **Memory storage and embedding computation are local.** Retrieved memory text and
   tool results may be included in prompts sent to a hosted model or subscription CLI.
-* **Conversation text does leave the machine** when a hosted LLM provider is selected
-  (the default is Google's Gemini free tier, ADR-0001). This must be stated in the
+* **Conversation text does leave the machine** when a hosted account answers. Ray may
+  send it to any account you have signed in to, and shows which one. This must be stated in the
   README and in the Settings UI.
-* For local-only model generation set `RAY_LLM_PROVIDER=ollama` and
-  `RAY_LLM_FALLBACK_PROVIDER=mock`. Browser speech and cloud integrations are
+* **Notes are searched on this machine.** Only sections that clearly match a question go
+  with it, up to a fixed size, with anything shaped like a credential removed.
+* **Vendor programs run in an empty temporary folder** without the owner's personal agent
+  instructions, and with tools off or read-only. Codex is the exception to both: its
+  read-only sandbox can still read other files, and it always loads its global
+  `AGENTS.md`, which Ray tells it to set aside (ADR-0023).
+* **Coding work gets a separate checkout of the last commit**, so `.env` and other ignored
+  files are not in it. Its branch is never merged by Ray.
+* For local-only model generation set `RAY_LLM_PROVIDER=ollama`, `RAY_ORCHESTRATION=fixed`
+  and leave `RAY_LLM_FALLBACK_PROVIDER` empty. Browser speech and cloud integrations are
   independent network paths; changing the LLM does not disable them.
 * Browser wake-word detection operates on speech recognition transcripts: the
   browser vendor may receive audio **before** activation. Local STT/TTS uses the

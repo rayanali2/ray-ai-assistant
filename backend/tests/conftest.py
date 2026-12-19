@@ -18,6 +18,9 @@ os.environ["RAY_LLM_PROVIDER"] = "mock"
 os.environ["RAY_LLM_FALLBACK_PROVIDER"] = ""
 os.environ["RAY_OBSIDIAN_VAULT"] = ""
 os.environ["RAY_PROJECT_ROOTS"] = ""
+os.environ["RAY_STT_BACKEND"] = "browser"
+os.environ["RAY_TTS_BACKEND"] = "browser"
+os.environ["RAY_VOICE_MODELS_DIR"] = "/nonexistent"  # a developer may have voices installed
 # Hashed embeddings: deterministic, no torch, no download. The suite tests the
 # retrieval *policy*, which must not depend on a 90 MB model (ADR-0016).
 os.environ.setdefault("RAY_EMBEDDING_BACKEND", "hashing")

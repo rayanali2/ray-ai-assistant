@@ -43,23 +43,21 @@ DEFAULT_DB = "postgresql+asyncpg://ray:ray@localhost:5433/ray"
 PRESETS: dict[str, dict[str, str]] = {
     "subscriptions": {
         "RAY_LLM_PROVIDER": "claude_cli",
-        "RAY_LLM_FALLBACK_PROVIDER": "claude_cli,codex_cli,ollama",
+        "RAY_LLM_FALLBACK_PROVIDER": "codex_cli,ollama",
         "RAY_EMBEDDING_BACKEND": "hashing",
     },
     "local": {
         "RAY_LLM_PROVIDER": "ollama",
-        "RAY_LLM_FALLBACK_PROVIDER": "mock",
         "RAY_EMBEDDING_BACKEND": "hashing",
     },
     "gemini": {
         "RAY_LLM_PROVIDER": "gemini",
-        "RAY_LLM_FALLBACK_PROVIDER": "ollama,mock",
+        "RAY_LLM_FALLBACK_PROVIDER": "ollama",
         "RAY_GEMINI_MODEL": "gemini-3.6-flash",
         "RAY_EMBEDDING_BACKEND": "sentence-transformers",
     },
     "fast": {
         "RAY_LLM_PROVIDER": "gemini",
-        "RAY_LLM_FALLBACK_PROVIDER": "mock",
         "RAY_GEMINI_MODEL": "gemini-3.6-flash",
         "RAY_GEMINI_TIMEOUT_MS": "15000",
         "RAY_GEMINI_RETRY_ATTEMPTS": "1",
@@ -145,7 +143,6 @@ def _ensure_env() -> None:
                 "RAY_API_TOKEN": f"dev-token-{os.urandom(8).hex()}",
                 "RAY_DATABASE_URL": DEFAULT_DB,
                 "RAY_LLM_PROVIDER": "ollama",
-                "RAY_LLM_FALLBACK_PROVIDER": "mock",
                 "RAY_USER_NAME": "Ray User",
             }
             _write_env(env)
@@ -318,7 +315,9 @@ def _install(args: argparse.Namespace) -> None:
     _ensure_postgres()
 
     print("\nInstalling backend dependencies...")
-    _run(["uv", "sync"], cwd=BACKEND)
+    voice = args.voice or _read_env().get("RAY_STT_BACKEND") == "local"
+    # Inexact, so reinstalling does not remove optional packages that were added by hand.
+    _run(["uv", "sync", "--inexact", *(["--group", "voice"] if voice else [])], cwd=BACKEND)
 
     _repair_migrations()
 
@@ -614,7 +613,7 @@ def _init(args: argparse.Namespace) -> None:
         if cli:
             env["RAY_LLM_PROVIDER"] = cli
         if args.preset == "local":
-            print("No signed-in model found. Add a free Gemini key in desktop Preferences (aistudio.google.com), or install Ollama and pull llama3.2. Until then replies are canned mock responses.")
+            print("No signed-in model found. Add a free Gemini key in desktop Preferences (aistudio.google.com), or install Ollama and pull llama3.2. Until then Ray cannot answer.")
 
     _write_env(env)
     print(f"Created .env with the '{args.preset}' preset for user '{args.name}'.")

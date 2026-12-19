@@ -7,6 +7,21 @@ derive their app version from the `v*` tag independently.
 
 ## Unreleased
 
+* **A new main screen.** One animated brain, the AI accounts in orbit around it, and the
+  words being said. Listening, thinking, speaking and approval follow the real pipeline.
+  Usage and conversation open over it. The telemetry panels and status bar are gone.
+* **Orchestration across real accounts** (ADR-0023): Claude, ChatGPT, Grok, Devin and
+  Gemini, plus an untested Antigravity adapter. Ask one by name, ask several at once, or
+  let Ray choose. A named account is never replaced by another.
+* Coding work for Claude or ChatGPT in a separate checkout, approved each time and left on
+  its own branch.
+* Obsidian notes: matching sections only, searched locally, capped and redacted.
+* Usage ledger with calls, reported tokens and allowances, each labelled by source.
+* `mock` replies are never a fallback.
+* Ray stops listening when you stop talking, and local voice shares the conversation.
+* `scripts/ray start` updates the database first.
+* Fixed: the test suite could drop the tables of the configured database. It now refuses
+  any database not named `*_test`.
 * Google Calendar installed-app OAuth/PKCE, private token refresh, approved event
   writes and merged dashboard reads; Notion paginated search/read and approved writes.
 * Gemini per-model quota cooldowns, configurable Flash Lite fallback, quota/reset
