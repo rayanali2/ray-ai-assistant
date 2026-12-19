@@ -10,6 +10,7 @@ from ray.llm.providers.cli import CLIProvider, number
 class GrokCLIProvider(CLIProvider):
     name = "grok_cli"
     login_command = "grok login"
+    hold_back = 200
     # Grok also reads Claude's and Cursor's personal instructions. They describe the
     # owner's private files, and send it looking for them instead of answering.
     environment = MappingProxyType(
@@ -26,10 +27,11 @@ class GrokCLIProvider(CLIProvider):
             "/dev/stdin",
             "--output-format",
             "streaming-json",
-            # Its search tools are the reason to ask Grok. Its file and shell tools are
-            # not offered, which also removes their definitions from every prompt.
+            # Search is the reason to ask Grok. Nothing else is offered, which also keeps
+            # the definitions out of every prompt. Opening a page needs a permission that
+            # nobody is there to give, and asking for it cancels the whole run.
             "--tools",
-            "web_search,web_fetch",
+            "web_search",
             "--no-subagents",
             "--no-memory",
             "--no-plan",
@@ -50,6 +52,12 @@ class GrokCLIProvider(CLIProvider):
             return ""
         # Citation markup is drawn by Grok's own interface and means nothing here.
         return re.sub(r"<grok:render.*?</grok:render>", "", data, flags=re.DOTALL)
+
+    def uses_tool(self, event: dict[str, object]) -> bool:
+        return event.get("type") == "tool_call"
+
+    def stopped_early(self, event: dict[str, object]) -> bool:
+        return event.get("type") == "end" and event.get("stopReason", "end_turn") != "end_turn"
 
     def usage(self, event: dict[str, object]) -> Usage | None:
         usage = event.get("usage")

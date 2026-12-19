@@ -65,7 +65,7 @@ Each "yes" is a real request answered through Ray on this Mac.
 |---|---|---|---|
 | Claude | Yes | Asked by name, worked with Grok, made an approved code change | Read from Claude |
 | ChatGPT (Codex) | Yes | Reviewed a project, made an approved code change | Read from Codex |
-| Grok | Yes | Live web search | Not reported. Enter it under Usage |
+| Grok | Yes | Live web search, chosen by Ray without being named | Not reported. Enter it under Usage |
 | Devin | Yes | | Not reported, and no token counts either |
 | Gemini (API key) | Yes | Full voice round trip | Not reported |
 | Antigravity | **No** | | |
@@ -85,7 +85,7 @@ Each "yes" is a real request answered through Ray on this Mac.
 
 | Check | Result |
 |---|---|
-| Backend tests | 425 passed, 1 failed |
+| Backend tests | 428 passed, 1 failed |
 | Frontend tests | 80 passed |
 | Desktop tests | 7 passed |
 | Lint, formatting, types, import rules | Clean |
@@ -114,6 +114,8 @@ I could not take a picture of its window.
 * While testing, Ray once sent Grok an unrelated excerpt of about 840 characters from your
   notes, because matching was too loose. It is much stricter now. Grok and Devin were also
   loading your personal agent instructions, and that is closed off.
+* Grok can search the web but not open individual pages. Opening one asks for a permission
+  nobody can give in the background, and that cancelled about a third of its answers.
 * Codex cannot be fully closed off. It always loads `~/.codex/AGENTS.md`, and Ray can only
   tell it to set that aside. In chat it cannot change files, but it could read them.
 * Your uncommitted edit to `scripts/ray` was already there when I started. It is included in

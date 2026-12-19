@@ -66,6 +66,13 @@ async def test_a_sibling_folder_with_the_same_prefix_is_outside_the_vault(root: 
     assert not (await ObsidianAdapter(str(root)).get_note(f"../{sibling.name}/note.md")).ok
 
 
+def test_bare_numbers_do_not_make_a_note_relevant(root: Path) -> None:
+    (root / "Projects" / "Terms.md").write_text("# Terms\n\nStarts 17 January, ends 23 April.\n")
+    found = _index(root).search("What is 17 times 23?")
+    assert all(excerpt.matched < 2 for excerpt in found)
+    assert _index(root).search("When do the 17 January terms start?")[0].matched >= 2
+
+
 def test_changes_on_disk_are_picked_up(root: Path) -> None:
     index = _index(root)
     (root / "Projects/Other.md").unlink()

@@ -26,7 +26,8 @@ _COMMON = frozenset(
     on one only open or our out over please put read right say see send she should show so some
     something still take tell than that the their them then there these they thing things think
     this those time to today tomorrow tonight two up us use using very want was way we week well
-    were what when where which who why will with work would write yes yesterday you your""".split()
+    were what when where which who why will with work would write yes yesterday you your
+    currently hello moment thank today worked working""".split()
 )
 # Vaults collect pasted keys. These never leave, whatever was asked.
 _SECRETS = re.compile(
@@ -50,7 +51,8 @@ class Excerpt:
     coverage: float
     """How much of the question's distinctive vocabulary this section contains, 0 to 1."""
     matched: int
-    """How many different words of the question it contains."""
+    """How many different words of the question it contains. Bare numbers do not count:
+    they turn up in every date."""
 
 
 @dataclass
@@ -75,7 +77,8 @@ def redact(text: str) -> str:
 
 def terms(text: str) -> list[str]:
     found = (word.lower().strip(".") for word in _WORD.findall(text))
-    return [_stem(word) for word in found if word not in _COMMON and len(word) > 1]
+    stems = (_stem(word) for word in found if word not in _COMMON and len(word) > 1)
+    return [stem for stem in stems if stem not in _COMMON]
 
 
 def _stem(word: str) -> str:
@@ -158,7 +161,7 @@ class VaultIndex:
                         text=redact(_clip(section.text, wanted)),
                         score=round(score, 2),
                         coverage=round(matched / total, 2),
-                        matched=len(present),
+                        matched=sum(not term.isdigit() for term in present),
                     )
                 )
         ranked.sort(key=lambda excerpt: excerpt.score, reverse=True)

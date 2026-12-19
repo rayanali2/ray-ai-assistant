@@ -48,6 +48,9 @@ class CLIProvider(LLMProvider):
     """The CLI prints its answer as it is, rather than as JSON lines."""
     last_message_only = False
     """It sends whole messages, and all but the last are remarks about its progress."""
+    hold_back = 0
+    """Characters to hold until it is clear they are the answer, not a remark made before
+    using a tool."""
     environment: Mapping[str, str] = MappingProxyType({})
     """Added to the CLI's environment, to keep the owner's personal agent setup out."""
 
@@ -112,6 +115,14 @@ class CLIProvider(LLMProvider):
     def limits(self, event: dict[str, object]) -> tuple[LimitWindow, ...]:
         """The remaining allowance, if this event says."""
         return ()
+
+    def uses_tool(self, event: dict[str, object]) -> bool:
+        """Whether this event shows it turning to a tool of its own."""
+        return False
+
+    def stopped_early(self, event: dict[str, object]) -> bool:
+        """Whether this event says the run ended before it was finished."""
+        return False
 
     def supports_tools(self) -> bool:
         """Through the prompt, not natively: see ``ray.llm.prompted_tools``."""
@@ -215,6 +226,7 @@ class CLIProvider(LLMProvider):
                     proc.stdin.close()
                     emitted = False
                     held = ""
+                    opening: str | None = "" if self.hold_back else None
                     async for line in proc.stdout:
                         if self.plain_text:
                             if line.strip() or emitted:
@@ -223,19 +235,27 @@ class CLIProvider(LLMProvider):
                             continue
                         if not line.strip():
                             continue
-                        chunk = self._read(line, emitted)
+                        chunk, tool = self._read(line, emitted)
+                        if tool and opening is not None:
+                            opening = ""
+                            emitted = False
                         if chunk.text:
                             emitted = True
                             if self.last_message_only:
                                 held, chunk = chunk.text, replace(chunk, text="")
+                            elif opening is not None:
+                                opening += chunk.text
+                                ready = len(opening) > self.hold_back
+                                chunk = replace(chunk, text=opening if ready else "")
+                                opening = None if ready else opening
                         if chunk.text or chunk.usage is not None or chunk.limits:
                             yield chunk
                     code = await proc.wait()
                     await stderr_task
                     if code or not emitted:
                         raise self.failure(diagnostics, f"stopped without an answer (exit {code})")
-                    if held:
-                        yield Chunk(text=held)
+                    if held or opening:
+                        yield Chunk(text=held or opening or "")
                     yield Chunk(is_final=True)
             except TimeoutError as exc:
                 raise ProviderUnavailableError(
@@ -257,7 +277,7 @@ class CLIProvider(LLMProvider):
                     with contextlib.suppress(asyncio.CancelledError):
                         await stderr_task
 
-    def _read(self, line: bytes, emitted: bool) -> Chunk:
+    def _read(self, line: bytes, emitted: bool) -> tuple[Chunk, bool]:
         try:
             event = json.loads(line)
         except (ValueError, UnicodeError) as exc:
@@ -272,10 +292,15 @@ class CLIProvider(LLMProvider):
             or event.get("error")
         ):
             raise self.failure(json.dumps(event), "reported an error")
+        if self.stopped_early(event):
+            raise ProviderUnavailableError(
+                "stopped before it finished its answer", provider=self.name
+            )
         text = self.text(event, emitted)
         if any(marker in text.lower()[:200] for marker in ("not logged in", "please log in")):
             raise self.unavailable("not signed in")
-        return Chunk(text=text, usage=self.usage(event), limits=self.limits(event))
+        chunk = Chunk(text=text, usage=self.usage(event), limits=self.limits(event))
+        return chunk, self.uses_tool(event)
 
     def timeout_for(self, request: CompletionRequest) -> float:
         return self.timeout_seconds if request.effort == "quick" else self.thorough_timeout

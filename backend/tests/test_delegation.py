@@ -177,6 +177,34 @@ def test_vendor_programs_never_see_rays_secrets_or_an_api_key(
     assert environment["PATH"] and environment["GROK_CLAUDE_MCPS_ENABLED"] == "false"
 
 
+def _events(*events: dict[str, object]) -> str:
+    return "import sys, json; sys.stdin.read()\n" + "".join(
+        f"print(json.dumps({event!r}))\n" for event in events
+    )
+
+
+async def test_a_remark_before_searching_is_not_the_answer(tmp_path: Path) -> None:
+    body = _events(
+        {"type": "text", "data": "I'll look that up."},
+        {"type": "tool_call", "title": "Web search:"},
+        {"type": "text", "data": "It "},
+        {"type": "text", "data": "launched."},
+        {"type": "end", "stopReason": "end_turn"},
+    )
+    answer = await GrokCLIProvider(binary=fake_cli(tmp_path, body)).complete(REQUEST)
+    assert answer.text == "It launched."
+
+
+async def test_a_cancelled_run_is_a_failure_and_not_an_answer(tmp_path: Path) -> None:
+    body = _events(
+        {"type": "text", "data": "I'll look that up."},
+        {"type": "tool_call", "title": "web_fetch"},
+        {"type": "end", "stopReason": "cancelled"},
+    )
+    with pytest.raises(ProviderUnavailableError, match="before it finished"):
+        await GrokCLIProvider(binary=fake_cli(tmp_path, body)).complete(REQUEST)
+
+
 async def test_running_out_of_allowance_is_told_apart_and_not_quoted(tmp_path: Path) -> None:
     body = "sys.stdin.read(); print('usage limit reached token=abc', file=sys.stderr); sys.exit(1)"
     with pytest.raises(RateLimitedError) as failure:
