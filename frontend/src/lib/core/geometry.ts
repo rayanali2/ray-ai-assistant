@@ -273,7 +273,7 @@ export function buildShell(bands = 58, perBand = 150): Float32Array {
 }
 
 /** The quiet swell beneath it. x and z in [-1, 1], plus a seed. */
-export function buildFloor(columns = 150, rows = 34): Float32Array {
+export function buildFloor(columns = 210, rows = 44): Float32Array {
   const out: number[] = [];
   for (let r = 0; r < rows; r += 1)
     for (let c = 0; c < columns; c += 1)

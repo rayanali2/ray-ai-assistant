@@ -41,7 +41,7 @@ void main(){
   c+=uSignal*pow(max(dot(n,h),0.),26.)*.2*crown;
   c+=mix(uPath,uSignal,.3)*rim*(.34+.3*uLevel)*crown;
   // Light wells up out of the folds, so the form glows from inside.
-  c+=uPath*pow(1.-crown,3.)*.07*(.7+uLevel*1.2);
+  c+=uPath*pow(1.-crown,3.)*.12*(.7+uLevel*1.2);
   o=vec4(c*uEnergy,1.);
 }`;
 
@@ -99,7 +99,9 @@ void main(){
     float h=sin(x*1.1+uTime*.45)*.12+sin(x*.6-z*1.3+uTime*.6)*.14+sin(z*2.1+uTime*.3)*.05;
     vec4 p=uFloorView*vec4(x,h*(1.+uLevel*1.8),z,1.);
     gl_Position=uProjection*p; gl_PointSize=uPixel*2.2*(5./-p.z);
-    vAlpha=(.25+.75*smoothstep(-.1,.3,h))*(1.-smoothstep(.45,1.,abs(aDot.x)))*(1.-aDot.y)*1.1;
+    // The brain lights the ground: crests catch it, brightest straight below.
+    float pool=exp(-aDot.x*aDot.x*5.5)*(.45+.55*smoothstep(1.,.35,aDot.y));
+    vAlpha=(.16+.84*smoothstep(-.08,.28,h))*(.28+2.1*pool)*(1.-smoothstep(.55,1.,abs(aDot.x)))*(1.-aDot.y*aDot.y);
   }
 }`;
 const DOT_FS = `#version 300 es
@@ -122,9 +124,9 @@ void main(){
   float d=length(p*vec2(.82,1.));
   vec3 back=vec3(.0015,.007,.012);
   back+=uAura*(exp(-d*d*.35)*.5+exp(-d*.95)*.4)*(1.+uLevel*.5);
-  back+=uAura*.35*smoothstep(.55,0.,vUv.y);
+  back+=uAura*smoothstep(.5,0.,vUv.y)*(.3+.75*exp(-p.x*p.x*.07));
   vec3 c=back+texture(uScene,vUv).rgb;
-  c+=texture(uBloomA,vUv).rgb*.42+texture(uBloomB,vUv).rgb*.34+texture(uBloomC,vUv).rgb*.34;
+  c+=texture(uBloomA,vUv).rgb*.46+texture(uBloomB,vUv).rgb*.42+texture(uBloomC,vUv).rgb*.46;
   c=1.-exp(-c*1.45);
   float v=length((vUv-.5)*vec2(1.,.9)); c*=1.-smoothstep(.42,.95,v)*.7;
   o=vec4(c+(grain(gl_FragCoord.xy)-.5)/160.,1.);

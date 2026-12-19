@@ -68,6 +68,7 @@ code { font-size: .92em; color: var(--ion); }
 }
 .icon-button svg { width: 20px; height: 20px; stroke-width: 1.6; }
 .icon-button:hover:not(:disabled), .icon-button[aria-expanded="true"] { color: var(--bone); background: #7de3f417; }
+.control-row .icon-button:not(:hover) { background: #03121ac2; }
 .icon-button:disabled { opacity: .4; }
 .icon-button [data-spinning] { animation: turn 1s linear infinite; }
 

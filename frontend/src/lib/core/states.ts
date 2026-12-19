@@ -20,16 +20,16 @@ export interface CoreLook {
   response: number;
 }
 
-const CYAN: [number, number, number] = [0.16, 0.62, 0.78];
+const CYAN: [number, number, number] = [0.12, 0.62, 0.88];
 const ION: [number, number, number] = [0.62, 0.95, 1];
 const GREEN: [number, number, number] = [0.12, 0.74, 0.6];
 
 export const LOOKS: Record<CoreState, CoreLook> = {
-  idle: { path: CYAN, signal: ION, aura: [0.01, 0.1, 0.13], energy: 0.9, speed: 0.22, density: 0.5, spin: 0.09, shell: 1.5, response: 0.2 },
+  idle: { path: CYAN, signal: ION, aura: [0.008, 0.125, 0.18], energy: 1.12, speed: 0.26, density: 0.5, spin: 0.09, shell: 1.5, response: 0.2 },
   armed: { path: [0.14, 0.68, 0.74], signal: ION, aura: [0.01, 0.13, 0.13], energy: 1, speed: 0.3, density: 0.7, spin: 0.11, shell: 1.54, response: 0.5 },
   listening: { path: GREEN, signal: [0.72, 1, 0.86], aura: [0.01, 0.17, 0.13], energy: 1.12, speed: 0.42, density: 0.9, spin: 0.07, shell: 1.68, response: 1 },
   thinking: { path: [0.12, 0.5, 0.82], signal: [0.85, 0.98, 1], aura: [0.01, 0.1, 0.19], energy: 1.2, speed: 1.35, density: 1.9, spin: 0.34, shell: 1.36, response: 0.1 },
-  speaking: { path: [0.2, 0.78, 0.74], signal: [0.94, 1, 0.94], aura: [0.02, 0.19, 0.17], energy: 1.2, speed: 0.6, density: 1.2, spin: 0.12, shell: 1.56, response: 1.15 },
+  speaking: { path: [0.2, 0.78, 0.74], signal: [0.94, 1, 0.94], aura: [0.02, 0.19, 0.17], energy: 1.08, speed: 0.6, density: 1.2, spin: 0.12, shell: 1.56, response: 1.15 },
   approval: { path: [0.82, 0.47, 0.14], signal: [1, 0.86, 0.6], aura: [0.16, 0.08, 0.02], energy: 1.05, speed: 0.3, density: 0.7, spin: 0.05, shell: 1.5, response: 0.2 },
   offline: { path: [0.2, 0.28, 0.31], signal: [0.34, 0.42, 0.45], aura: [0.02, 0.04, 0.05], energy: 0.3, speed: 0.04, density: 0.2, spin: 0.02, shell: 1.46, response: 0 },
 };
