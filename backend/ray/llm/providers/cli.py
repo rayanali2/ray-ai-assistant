@@ -35,6 +35,7 @@ _OUT_OF_ALLOWANCE = ("usage limit", "rate limit", "quota", "limit reached", "too
 
 class CLIProvider(LLMProvider):
     login_command = ""
+    install_command = ""
     plain_text = False
     """The CLI prints its answer as it is, rather than as JSON lines."""
     last_message_only = False
@@ -61,12 +62,19 @@ class CLIProvider(LLMProvider):
             name=self.name,
             model=self.model or "CLI default",
             configured=found,
-            detail="" if found else f"Not installed. Set up with: {self.login_command}",
+            detail="" if found else f"Not installed. {self._set_up()}",
         )
 
     def executable(self) -> str | None:
         binary = shutil.which(self.binary)
         return os.path.abspath(binary) if binary else None
+
+    def _set_up(self) -> str:
+        install = f"run `{self.install_command}`" if self.install_command else "install it"
+        return f"In a terminal, {install}, then `{self.login_command}`."
+
+    def not_installed(self) -> ProviderUnavailableError:
+        return ProviderUnavailableError(f"not installed. {self._set_up()}", provider=self.name)
 
     def unavailable(self, reason: str) -> ProviderUnavailableError:
         return ProviderUnavailableError(
@@ -155,7 +163,7 @@ class CLIProvider(LLMProvider):
     async def _run(self, request: CompletionRequest) -> AsyncIterator[Chunk]:
         binary = await asyncio.to_thread(self.executable)
         if binary is None:
-            raise self.unavailable("not installed")
+            raise self.not_installed()
         proc: asyncio.subprocess.Process | None = None
         stderr_task: asyncio.Task[None] | None = None
         diagnostics = ""

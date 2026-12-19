@@ -23,6 +23,7 @@ _USAGE_LINE = re.compile(
 
 class ClaudeCLIProvider(CLIProvider):
     name = "claude_cli"
+    install_command = "npm install -g @anthropic-ai/claude-code"
     login_command = "claude auth login"
 
     def __init__(

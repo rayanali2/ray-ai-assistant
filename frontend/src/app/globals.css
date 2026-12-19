@@ -128,7 +128,8 @@ code { font-size: .92em; color: var(--ion); }
   width: min(68ch, 100%); max-height: 100%; overflow-y: auto; text-align: left; font-size: 16px; line-height: 1.6; padding: 14px 4px;
   mask-image: linear-gradient(transparent, #000 16px calc(100% - 22px), transparent); scrollbar-width: thin; scrollbar-color: #7de3f440 transparent;
 }
-.words-answer[data-short] { width: auto; max-width: 44ch; text-align: center; font-size: clamp(18px, 1.9vw, 23px); font-stretch: 106%; line-height: 1.4; text-wrap: balance; }
+.words-answer > div, .words-answer h3 { font-size: inherit; line-height: inherit; }
+.words-answer[data-short] { width: auto; max-width: 52ch; text-align: center; font-size: clamp(18px, 1.9vw, 23px); font-stretch: 106%; line-height: 1.4; text-wrap: balance; }
 
 /* The controls. */
 .stage-controls { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 10px 20px max(26px, env(safe-area-inset-bottom)); }

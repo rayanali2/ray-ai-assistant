@@ -11,6 +11,7 @@ from ray.llm.providers.cli import CLIProvider, number
 
 class AntigravityCLIProvider(CLIProvider):
     name = "antigravity_cli"
+    install_command = "brew install --cask antigravity-cli"
     login_command = "agy login"
 
     def arguments(self, request: CompletionRequest) -> list[str]:

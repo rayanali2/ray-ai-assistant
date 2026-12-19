@@ -33,6 +33,7 @@ _SCOPE = (
 
 class CodexCLIProvider(CLIProvider):
     name = "codex_cli"
+    install_command = "npm install -g @openai/codex"
     login_command = "codex login"
     last_message_only = True
 

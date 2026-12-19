@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApprovalQueue } from "@/components/approval-queue";
 import { useDashboard } from "@/components/dashboard-context";
 import { LivingCore } from "@/components/living-core";
-import { Markdown } from "@/components/markdown";
+import { Inline, Markdown } from "@/components/markdown";
 import { MessageList } from "@/components/message-list";
 import { Sheet } from "@/components/sheet";
 import { AiOrchestrationOrbit, type OrbitNode } from "@/components/ui/ai-orchestration-orbit";
@@ -307,18 +307,18 @@ function Words({ chat, heard, state, name, outcome, problem }: {
     );
   }
   if (outcome !== null) return <div className="words-answer" tabIndex={0}><Markdown content={outcome} /></div>;
-  if (problem !== null && !chat.sending) return <p role="alert" className="words-line words-problem">{problem}</p>;
+  if (problem !== null && !chat.sending) return <p role="alert" className="words-line words-problem"><Inline text={problem} /></p>;
   if (last?.role === "assistant" && last.error !== undefined && !fresh) {
     return (
       <p role="alert" className="words-line words-problem">
-        {last.error}{" "}
+        <Inline text={last.error} />{" "}
         {last.retryable !== false && <button type="button" className="text-button" onClick={chat.retry}>Try again</button>}
       </p>
     );
   }
   // A conversation restored from last time is in the sheet, not shouted on arrival.
   if (last?.role === "assistant" && !fresh) {
-    const short = last.content.length < 180 && !last.content.includes("\n");
+    const short = last.content.length < 260 && !last.content.includes("\n");
     return <div ref={box} className="words-answer" data-short={short || undefined} tabIndex={short ? undefined : 0}><Markdown content={last.content} /></div>;
   }
   return <p className="words-line">{hour === null ? "\u00a0" : greeting(hour, name)}</p>;
