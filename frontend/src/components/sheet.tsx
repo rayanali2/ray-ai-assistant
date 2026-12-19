@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 /** A panel over the right-hand side. The native dialog brings the focus trap and Escape. */
 export function Sheet({ title, onClose, actions, children }: {
@@ -11,7 +11,8 @@ export function Sheet({ title, onClose, actions, children }: {
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  // Before the contents' own effects, which may need to measure or scroll.
+  useLayoutEffect(() => {
     const dialog = ref.current;
     if (dialog && !dialog.open) {
       dialog.showModal();

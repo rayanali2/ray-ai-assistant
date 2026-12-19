@@ -15,7 +15,7 @@ export function MessageList({ messages, onRetry }: { messages: ChatMessage[]; on
   // Follow the stream, but only while the user is already at the bottom, so
   // scrolling up to read is not fought by every token.
   useEffect(() => {
-    const container = endRef.current?.parentElement;
+    const container = endRef.current?.closest("dialog");
     if (!container) return;
     const distance = container.scrollHeight - container.scrollTop - container.clientHeight;
     if (!opened.current || distance < 120) endRef.current?.scrollIntoView({ block: "end" });
