@@ -25,10 +25,18 @@ function readable(value: unknown): string {
   return new Date(value).toLocaleString("en-CA", { weekday: "long", month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
+/** The database returns the values in no useful order. */
+const FIRST = ["title", "task_id", "project", "start_time", "end_time"];
+function place(name: string): number {
+  const index = FIRST.indexOf(name);
+  return index < 0 ? FIRST.length : index;
+}
+
 /** What is being asked for, and every value it would run with. */
 export function describeRequest(tool: string, payload: Record<string, unknown>, names: Record<string, string> = {}): { title: string; details: [string, string][] } {
   const details = Object.entries(payload)
     .filter(([, value]) => value !== null && value !== "")
+    .sort(([a], [b]) => place(a) - place(b))
     .map(([name, value]): [string, string] => [words(name.replace(/_id$/, "")), names[name] ?? readable(value)]);
   if (tool === "providers.change_project") {
     const who = PROVIDER[String(payload.provider)] ?? String(payload.provider ?? "a coding agent");

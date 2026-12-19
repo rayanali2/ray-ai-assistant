@@ -20,6 +20,8 @@ describe("approval wording", () => {
     expect(details[1]?.[1]).toContain("Sunday");
     expect(details[1]?.[1]).toContain("December 20");
     expect(describeRequest("tasks.update", { task_id: "a-1", status: "done" }, { task_id: "Buy milk" }).details).toEqual([["Task", "Buy milk"], ["Status", "done"]]);
+    const event = { title: "Dentist", end_time: "late", start_time: "early" };
+    expect(describeRequest("calendar.create", event).details.map(([name]) => name)).toEqual(["Title", "Start time", "End time"]);
     expect(describeRequest("content.create_idea", {}).title).toBe("Create idea?");
   });
 });
