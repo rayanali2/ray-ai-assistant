@@ -29,6 +29,26 @@ memories, 3 tasks and 1 user are back, and their checksums match. Backups are in
 
 The test suite now refuses to run against any database not named `*_test`.
 
+## Please do this: close your database to your network
+
+Ray's web page and its database were both open to anyone on the same Wi-Fi, since before
+tonight. The page passes on Ray's private token, so a visitor could have used your accounts
+and read your notes. **The page is fixed:** it only answers this Mac, and only Ray's own page.
+
+The database is fixed for new installs, but I left your existing one alone, because it holds
+your real data. It still uses the default password. This closes it, and keeps the old
+container so nothing can be lost. I tested the same steps on a throwaway database:
+
+```bash
+cd ~/ray-ai-assistant && ./scripts/ray stop
+docker stop ray-postgres && docker rename ray-postgres ray-postgres-old
+docker run -d --name ray-postgres --volumes-from ray-postgres-old \
+  -p 127.0.0.1:5433:5432 pgvector/pgvector:pg16
+./scripts/ray start
+```
+
+Keep `ray-postgres-old` stopped. Do not start both.
+
 ## What changed
 
 **The screen.** One animated brain, your accounts in orbit around it, and the words being
@@ -86,7 +106,7 @@ Each "yes" is a real request answered through Ray on this Mac.
 | Check | Result |
 |---|---|
 | Backend tests | 446 passed, 1 failed |
-| Frontend tests | 81 passed |
+| Frontend tests | 84 passed |
 | Desktop tests | 7 passed |
 | Lint, formatting, types, import rules | Clean |
 | Production build, migration on an empty database | Pass |

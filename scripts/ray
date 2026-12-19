@@ -179,7 +179,7 @@ def _ensure_postgres() -> None:
             "-e",
             "POSTGRES_DB=ray",
             "-p",
-            "5433:5432",
+            "127.0.0.1:5433:5432",
             "pgvector/pgvector:pg16",
         ],
         capture_output=True,

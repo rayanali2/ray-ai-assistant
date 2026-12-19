@@ -64,7 +64,9 @@ Ray must protect access to:
 outside `/health` and `/integrations/google/callback`. The latter uses expiring,
 single-use OAuth state and PKCE rather than a bearer token (ADR-0021). FastAPI's
 generated `/docs`, `/redoc` and `/openapi.json` are also public.
-The backend binds to `127.0.0.1`. There is deliberately no
+The backend, the web page and the database bind to `127.0.0.1`. The page adds the token to
+what it forwards, so its middleware refuses requests that another website made, or that
+reached it under a name other than `localhost`. There is deliberately no
 registration or login system — hand-rolling one for a single local user would add risk
 without adding protection. Identity resolution lives in one dependency function so real
 authentication can replace it later without touching any other code.

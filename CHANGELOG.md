@@ -33,6 +33,9 @@ derive their app version from the `v*` tag independently.
 * Fixed: searching your notes on request ignored the vault set in `.env`.
 * Ray may only say something is done when a tool did it. It can now also add
   events, workouts, spending and learning progress, after you approve.
+* Security: the web page listened on every network interface and added Ray's token to any
+  request. It now listens on this machine only and refuses requests made by other websites.
+  New databases are limited to this machine too.
 * Fixed: after Stop, the next answer also answered the question that was stopped.
 * Long answers get more of the screen and start at their first line.
 * Approvals name the task and date in words, and no longer cover the answer to a newer question.
