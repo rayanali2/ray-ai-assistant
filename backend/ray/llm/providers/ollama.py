@@ -20,6 +20,7 @@ from ray.llm.base import (
     ProviderRequestError,
     ProviderUnavailableError,
     ToolCall,
+    Usage,
 )
 
 DEFAULT_MODEL = "llama3.2"
@@ -141,12 +142,15 @@ class OllamaProvider(LLMProvider):
         )
 
     async def stream(self, request: CompletionRequest) -> AsyncIterator[Chunk]:
-        payload = {
+        payload: dict[str, object] = {
             "model": self._model,
             "messages": _to_messages(request),
             "stream": True,
             "options": _options(request),
         }
+        if request.tools:
+            payload["tools"] = _to_tools(request)
+        usage: Usage | None = None
         try:
             async with self._client.stream("POST", "/api/chat", json=payload) as response:
                 if not response.is_success:
@@ -157,16 +161,23 @@ class OllamaProvider(LLMProvider):
                     if not line.strip():
                         continue
                     event = json.loads(line)
-                    text = event.get("message", {}).get("content", "")
-                    if text:
-                        yield Chunk(text=text)
+                    message = event.get("message", {})
+                    text = message.get("content", "")
+                    calls = _tool_calls(message)
+                    if text or calls:
+                        yield Chunk(text=text, tool_calls=calls)
                     if event.get("done"):
+                        usage = Usage(
+                            input_tokens=event.get("prompt_eval_count") or 0,
+                            output_tokens=event.get("eval_count") or 0,
+                            model=self._model,
+                        )
                         break
         except httpx.HTTPStatusError as exc:
             raise _translate_status(exc) from exc
         except httpx.HTTPError as exc:
             raise ProviderUnavailableError(str(exc), provider=self.name) from exc
-        yield Chunk(is_final=True)
+        yield Chunk(is_final=True, usage=usage)
 
     def info(self) -> ProviderInfo:
         return ProviderInfo(name=self.name, model=self._model, configured=True)

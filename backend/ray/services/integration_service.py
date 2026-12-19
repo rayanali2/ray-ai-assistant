@@ -79,7 +79,14 @@ def build_adapter(integration: Integration | IntegrationAdapterConfig) -> Adapte
             return cast(
                 Adapter, cls_any(token=_resolve_credentials(integration.credentials_reference))
             )
-        return cast(Adapter, cls_any(vault_path=config.get("vault_path")))
+        settings = get_settings()
+        return cast(
+            Adapter,
+            cls_any(
+                vault_path=config.get("vault_path") or settings.obsidian_vault,
+                exclude=settings.obsidian_exclude,
+            ),
+        )
     if integration.type is IntegrationType.FILES:
         return cast(Adapter, cls_any(allowed_paths=config.get("allowed_paths", [])))
     if integration.type is IntegrationType.CALENDAR and integration.provider == "local":

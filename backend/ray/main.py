@@ -17,6 +17,7 @@ from ray.api.routes import (
     integrations,
     memory,
     projects,
+    providers,
     system,
     tasks,
     tools,
@@ -30,6 +31,7 @@ from ray.db.session import dispose_engine
 from ray.llm.registry import dispose_registry, get_registry
 from ray.logging_config import configure_logging
 from ray.security.auth import verify_token
+from ray.services import provider_service
 
 log = structlog.get_logger()
 
@@ -45,9 +47,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         for info in get_registry().describe()
     ]
     log.info("ray.startup", env=settings.env, llm_chain=chain)
+    get_registry().on_call = provider_service.remember
     start_scheduler()
     yield
     await stop_scheduler()
+    await provider_service.settle()
     await dispose_registry()
     await dispose_engine()
 
@@ -89,6 +93,7 @@ def create_app() -> FastAPI:
     app.include_router(tasks.router, dependencies=protected)
     app.include_router(agents.router, dependencies=protected)
     app.include_router(chat.router, dependencies=protected)
+    app.include_router(providers.router, dependencies=protected)
     app.include_router(memory.router, dependencies=protected)
     app.include_router(tools.router, dependencies=protected)
     app.include_router(approvals.router, dependencies=protected)

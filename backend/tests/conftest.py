@@ -12,6 +12,12 @@ os.environ["RAY_DATABASE_URL"] = os.environ.get(
     "RAY_TEST_DATABASE_URL", f"postgresql+asyncpg://ray:ray@localhost:5433/{TEST_DATABASE}"
 )
 os.environ["RAY_API_TOKEN"] = TEST_TOKEN
+# "auto" would find the CLIs signed in on a developer's machine and spend real allowance.
+os.environ["RAY_ORCHESTRATION"] = "fixed"
+os.environ["RAY_LLM_PROVIDER"] = "mock"
+os.environ["RAY_LLM_FALLBACK_PROVIDER"] = ""
+os.environ["RAY_OBSIDIAN_VAULT"] = ""
+os.environ["RAY_PROJECT_ROOTS"] = ""
 # Hashed embeddings: deterministic, no torch, no download. The suite tests the
 # retrieval *policy*, which must not depend on a 90 MB model (ADR-0016).
 os.environ.setdefault("RAY_EMBEDDING_BACKEND", "hashing")

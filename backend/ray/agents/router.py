@@ -10,6 +10,7 @@ heuristics. This keeps Phase 4 runnable without a paid model and without a torch
 install, and it makes the routing tests deterministic (ADR-0017).
 """
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -18,7 +19,7 @@ from ray.agents.registry import ROUTABLE_AGENTS, AgentSpec, get_agent_spec
 from ray.llm.base import CompletionRequest, LLMMessage, ToolSpec
 from ray.llm.registry import ProviderRegistry
 
-RouterMode = Literal["function_call", "keyword", "fallback"]
+RouterMode = Literal["function_call", "keyword", "fallback", "explicit"]
 
 
 @dataclass(frozen=True)
@@ -43,10 +44,16 @@ _KEYWORD_RULES: list[tuple[tuple[str, ...], str]] = [
 ]
 
 
+# Whole words: "run" is a workout, "currently" and "Runway" are not.
+_KEYWORD_PATTERNS = [
+    (re.compile(rf"\b(?:{'|'.join(map(re.escape, keywords))})\b", re.IGNORECASE), agent)
+    for keywords, agent in _KEYWORD_RULES
+]
+
+
 def _keyword_route(message: str) -> str | None:
-    lowered = message.lower()
-    for keywords, agent in _KEYWORD_RULES:
-        if any(keyword in lowered for keyword in keywords):
+    for pattern, agent in _KEYWORD_PATTERNS:
+        if pattern.search(message):
             return agent
     return None
 
@@ -90,6 +97,11 @@ class ExecutiveRouter:
                 agents=(),
                 mode="keyword",
                 reason="Social or meta question; Executive answers.",
+            )
+
+        if self._providers.one_call_per_turn:
+            return RoutingDecision(
+                agents=(), mode="keyword", reason="No specialist needed; Executive answers."
             )
 
         request = CompletionRequest(

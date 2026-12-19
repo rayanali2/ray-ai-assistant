@@ -23,6 +23,7 @@ from ray.llm.base import (
     ProviderUnavailableError,
     RateLimitedError,
     ToolCall,
+    Usage,
 )
 from ray.llm.quota import quota_delay
 
@@ -80,6 +81,17 @@ def _text_of(response: types.GenerateContentResponse) -> str:
     if parts is None or parts.content is None:
         return ""
     return "".join(part.text for part in parts.content.parts or [] if part.text)
+
+
+def _usage_of(usage: types.GenerateContentResponseUsageMetadata | None, model: str) -> Usage | None:
+    if usage is None:
+        return None
+    return Usage(
+        input_tokens=usage.prompt_token_count or 0,
+        cached_tokens=usage.cached_content_token_count or 0,
+        output_tokens=(usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0),
+        model=model,
+    )
 
 
 def _translate(exc: genai_errors.APIError) -> Exception:
@@ -180,8 +192,7 @@ class GeminiProvider(LLMProvider):
         async for event in stream:
             if event.usage_metadata:
                 usage = event.usage_metadata
-            if event.text:
-                text_parts.append(event.text)
+            text_parts.append(_text_of(event))
             if event.function_calls:
                 tool_calls.extend(
                     ToolCall(name=call.name or "", arguments=dict(call.args or {}))
@@ -195,6 +206,7 @@ class GeminiProvider(LLMProvider):
             model=model,
             input_tokens=usage.prompt_token_count if usage else None,
             output_tokens=usage.candidates_token_count if usage else None,
+            cached_tokens=usage.cached_content_token_count if usage else None,
         )
 
     async def stream(self, request: CompletionRequest) -> AsyncIterator[Chunk]:
@@ -205,11 +217,18 @@ class GeminiProvider(LLMProvider):
                 stream = await self._client.aio.models.generate_content_stream(
                     model=model, contents=_to_contents(request), config=_to_config(request)
                 )
+                usage = None
                 async for event in stream:
-                    if event.text:
+                    usage = event.usage_metadata or usage
+                    text = _text_of(event)
+                    calls = tuple(
+                        ToolCall(name=call.name or "", arguments=dict(call.args or {}))
+                        for call in event.function_calls or ()
+                    )
+                    if text or calls:
                         started = True
-                        yield Chunk(text=event.text)
-                yield Chunk(is_final=True)
+                        yield Chunk(text=text, tool_calls=calls)
+                yield Chunk(is_final=True, usage=_usage_of(usage, model))
                 return
             except genai_errors.APIError as exc:
                 last = self._quota_error(model, exc)

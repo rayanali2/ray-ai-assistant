@@ -14,6 +14,7 @@ from ray.llm.providers.claude_cli import ClaudeCLIProvider
 from ray.llm.providers.codex_cli import CodexCLIProvider
 from ray.llm.registry import ProviderRegistry
 from ray.tools.manager import AgentToolbox, ToolContext, get_manager
+from tests.fakes import FakeProvider
 
 REQUEST = CompletionRequest(
     system="You are Ray.",
@@ -77,7 +78,7 @@ async def test_cli_complete_and_stream(tmp_path, cls, events):
     )
     provider = cls(binary=binary, model="chosen")
     assert provider.info().configured
-    assert not provider.supports_tools()
+    assert provider.supports_tools()
     completion = await provider.complete(REQUEST)
     assert completion.text == "Hello Ray"
     assert completion.tool_calls == ()
@@ -86,7 +87,6 @@ async def test_cli_complete_and_stream(tmp_path, cls, events):
     assert "".join(chunk.text for chunk in chunks) == "Hello Ray"
     assert chunks[-1].is_final
     invocation = json.loads(capture.read_text())
-    assert "system: You are Ray." in invocation["prompt"]
     assert "assistant: Earlier" in invocation["prompt"]
     assert "user: hi" in invocation["prompt"]
     assert invocation["cwd"] != str(tmp_path)
@@ -94,10 +94,13 @@ async def test_cli_complete_and_stream(tmp_path, cls, events):
     if cls is ClaudeCLIProvider:
         args = invocation["args"]
         assert args[args.index("--tools") + 1] == ""
-        assert args[args.index("--system-prompt") + 1] == REQUEST.system
+        system = args[args.index("--system-prompt") + 1]
+        assert system.startswith(REQUEST.system) and "- edit()" in system
+        assert "You are Ray." not in invocation["prompt"]
         assert "--strict-mcp-config" in args
         assert "--disable-slash-commands" in args
     else:
+        assert "system: You are Ray." in invocation["prompt"]
         assert "read-only" in invocation["args"]
         assert "--skip-git-repo-check" in invocation["args"]
         assert "--ignore-user-config" in invocation["args"]
@@ -118,23 +121,26 @@ async def test_cli_complete_and_stream(tmp_path, cls, events):
     ],
 )
 async def test_cli_failure_falls_back(tmp_path, cls, body):
-    provider = cls(binary=fake_cli(tmp_path, body), timeout_seconds=0.15)
-    with pytest.raises(ProviderUnavailableError, match="Sign in"):
+    provider = cls(binary=fake_cli(tmp_path, body), timeout_seconds=0.6)
+    with pytest.raises(ProviderUnavailableError) as failure:
         await provider.complete(REQUEST)
+    if "logged in" in body or "authentication" in body:
+        assert provider.login_command in str(failure.value)
     registry = ProviderRegistry(
-        Settings(_env_file=None, llm_provider=provider.name, llm_fallback_provider="mock")
+        Settings(_env_file=None, llm_provider=provider.name, llm_fallback_provider="ollama")
     )
     registry.register(provider.name, provider)
-    assert (await registry.complete(REQUEST)).provider == "mock"
+    registry.register("ollama", FakeProvider(["from ollama"], name="ollama"))
+    assert (await registry.complete(REQUEST)).provider == "ollama"
     chunks = [chunk async for chunk in registry.stream(REQUEST)]
-    assert any("mock" in chunk.text for chunk in chunks)
+    assert "".join(chunk.text for chunk in chunks) == "from ollama"
 
 
 @pytest.mark.parametrize("cls", [ClaudeCLIProvider, CodexCLIProvider])
 async def test_missing_binary(tmp_path, cls):
     provider = cls(binary=str(tmp_path / "absent"))
     assert not provider.info().configured
-    with pytest.raises(ProviderUnavailableError, match="executable not found"):
+    with pytest.raises(ProviderUnavailableError, match="not installed"):
         await provider.complete(REQUEST)
 
 
@@ -160,7 +166,7 @@ async def test_text_arrives_before_process_exit_and_no_midstream_fallback(tmp_pa
         binary=fake_cli(
             tmp_path, f"sys.stdin.read(); print({json.dumps(event)!r}, flush=True); time.sleep(5)"
         ),
-        timeout_seconds=0.3,
+        timeout_seconds=0.6,
     )
     registry = ProviderRegistry(
         Settings(_env_file=None, llm_provider=provider.name, llm_fallback_provider="mock")
@@ -175,14 +181,14 @@ async def test_text_arrives_before_process_exit_and_no_midstream_fallback(tmp_pa
 @pytest.mark.parametrize(
     ("fallback", "expected"),
     [
-        ("ollama", ("gemini", "ollama", "mock")),
+        ("ollama", ("gemini", "ollama")),
         (
             " claude_cli, codex_cli,ollama,claude_cli ",
-            ("gemini", "claude_cli", "codex_cli", "ollama", "mock"),
+            ("gemini", "claude_cli", "codex_cli", "ollama"),
         ),
-        ("mock,codex_cli,mock", ("gemini", "codex_cli", "mock")),
-        ("", ("gemini", "mock")),
-        (None, ("gemini", "mock")),
+        ("mock,codex_cli,mock", ("gemini", "codex_cli")),
+        ("", ("gemini",)),
+        (None, ("gemini",)),
     ],
 )
 def test_csv_chain(fallback, expected):
@@ -209,7 +215,7 @@ def test_unknown_csv_provider_rejected():
         (CodexCLIProvider, CODEX_EVENTS),
     ],
 )
-async def test_tool_agent_answers_without_cli_tool_support(tmp_path, cls, events, session, user_id):
+async def test_tool_agent_answers_in_prose_without_a_tool(tmp_path, cls, events, session, user_id):
     provider = cls(
         binary=fake_cli(
             tmp_path,

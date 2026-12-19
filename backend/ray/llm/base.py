@@ -7,6 +7,8 @@ a new file here and an environment variable — never a change to an agent.
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
 from typing import Literal
 
 Role = Literal["system", "user", "assistant"]
@@ -56,6 +58,34 @@ class CompletionRequest:
     tools: Sequence[ToolSpec] = ()
     """Offered, never required: a provider without function calling ignores these and
     the caller falls back to something deterministic (ADR-0017)."""
+    effort: Literal["quick", "thorough"] = "quick"
+    """Conversation is quick. Delegated work is thorough: each adapter may then use
+    its stronger model, which costs more of the plan's allowance."""
+    workspace: Path | None = None
+    """A directory the provider's own agent may work in. None keeps it in an empty one."""
+    can_edit: bool = False
+    """Whether it may change files there. Only ever set after the user approved it."""
+
+
+@dataclass(frozen=True)
+class Usage:
+    """What one call cost, as the provider reported it. Never guessed."""
+
+    input_tokens: int = 0
+    """Everything sent, cached or not."""
+    cached_tokens: int = 0
+    output_tokens: int = 0
+    model: str = ""
+
+
+@dataclass(frozen=True)
+class LimitWindow:
+    """One allowance and when it refills, e.g. Claude's five-hour session."""
+
+    key: str
+    label: str
+    used_percent: float
+    resets_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -64,6 +94,9 @@ class Chunk:
 
     text: str = ""
     is_final: bool = False
+    tool_calls: tuple["ToolCall", ...] = ()
+    usage: Usage | None = None
+    limits: tuple[LimitWindow, ...] = ()
 
 
 @dataclass
@@ -76,6 +109,7 @@ class Completion:
     # None when the provider does not report usage; not every free tier does.
     input_tokens: int | None = None
     output_tokens: int | None = None
+    cached_tokens: int | None = None
 
 
 class LLMError(Exception):
@@ -139,6 +173,14 @@ class LLMProvider(ABC):
     def supports_tools(self) -> bool:
         """Whether the adapter can carry tool definitions (Phase 4 uses this)."""
         return False
+
+    async def read_limits(self) -> list[LimitWindow]:
+        """Ask for the remaining allowance without spending any of it.
+
+        Empty when the provider has no supported way to report one, which is the
+        normal case. An empty answer must be shown as unknown, not as zero.
+        """
+        return []
 
     def cooldown_detail(self) -> str:
         """Nonempty while every model is cooling down; the registry must skip it."""

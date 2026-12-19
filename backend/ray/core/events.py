@@ -1,9 +1,4 @@
-"""The event vocabulary of a streamed turn (ADR-0007).
-
-All six event types are defined now even though Phase 2 emits four: the frontend's
-handler is written once, and Phase 4's tool calls and Phase 5's approval cards
-arrive without a protocol change.
-"""
+"""The event vocabulary of a streamed turn (ADR-0007)."""
 
 import uuid
 from dataclasses import dataclass, field
@@ -29,7 +24,7 @@ class TokenEvent:
 
 @dataclass(frozen=True)
 class ToolStreamEvent:
-    """Reserved for Phase 4. Defined here so the client handles it from day one."""
+    """A tool starting or finishing, while the turn is still running."""
 
     tool: str
     status: Literal["running", "completed", "failed"]
@@ -37,8 +32,24 @@ class ToolStreamEvent:
 
 
 @dataclass(frozen=True)
+class ProviderEvent:
+    """What a real provider is doing right now (ADR-0018).
+
+    ``failed`` followed by another provider's ``started`` is a fallback, and the
+    interface says so.
+    """
+
+    provider: str
+    label: str
+    status: Literal["started", "answering", "finished", "failed"]
+    purpose: Literal["agent", "router", "delegate"]
+    detail: str = ""
+    event: Literal["provider"] = "provider"
+
+
+@dataclass(frozen=True)
 class ApprovalEvent:
-    """Reserved for Phase 5 (ADR-0014): a side-effecting call awaiting consent."""
+    """ADR-0014: a side-effecting call awaiting consent."""
 
     invocation_id: uuid.UUID
     tool: str
@@ -67,5 +78,11 @@ class DoneEvent:
 
 
 StreamEvent = (
-    TraceStreamEvent | TokenEvent | ToolStreamEvent | ApprovalEvent | ErrorEvent | DoneEvent
+    TraceStreamEvent
+    | TokenEvent
+    | ToolStreamEvent
+    | ProviderEvent
+    | ApprovalEvent
+    | ErrorEvent
+    | DoneEvent
 )

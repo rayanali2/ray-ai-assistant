@@ -7,6 +7,7 @@ that drive the ``/voice/stream`` WebSocket.
 
 import asyncio
 import base64
+import contextlib
 import json
 import uuid
 from dataclasses import dataclass, field
@@ -14,6 +15,7 @@ from dataclasses import dataclass, field
 import structlog
 from fastapi import WebSocket
 
+from ray.api.sse import format_event
 from ray.config import Settings, get_settings
 from ray.core.contracts import RayRequest
 from ray.core.orchestrator import Orchestrator
@@ -111,6 +113,8 @@ class VoiceSession:
         self.state = "armed" if manager.settings.wake_word_enabled else "idle"
         self.audio_buffer = bytearray()
         self.current_task: asyncio.Task[None] | None = None
+        # Kept across turns so a spoken follow-up has something to follow.
+        self.conversation_id: uuid.UUID | None = None
 
     async def run(self, websocket: WebSocket) -> None:
         await websocket.accept()
@@ -145,6 +149,9 @@ class VoiceSession:
 
         if msg_type == "start":
             self.audio_buffer.clear()
+            if data.get("conversation_id"):
+                with contextlib.suppress(ValueError):
+                    self.conversation_id = uuid.UUID(str(data["conversation_id"]))
             self.state = "listening"
             await self._send_state(websocket)
         elif msg_type == "stop":
@@ -218,17 +225,32 @@ class VoiceSession:
             request = RayRequest(
                 user_id=self.user_id,
                 message=text,
+                conversation_id=self.conversation_id,
                 input_modality=Modality.VOICE,
                 output_modality=Modality.VOICE,
             )
 
             content_parts: list[str] = []
             speech_text: str = ""
+            failure = ""
             async for event in orchestrator.run(session, request, user_name):
                 if event.event == "token":
                     content_parts.append(event.text)
-                elif event.event == "done":
+                    continue
+                if event.event == "done":
                     speech_text = event.speech_text or ""
+                    self.conversation_id = event.conversation_id
+                elif event.event == "error":
+                    failure = event.message
+                # The same events the typed path streams, so both show the same thing.
+                frame = format_event(event).partition("data: ")[2]
+                await self._send(websocket, "event", {"event": json.loads(frame)})
+
+            if failure:
+                await self._send_error(websocket, failure)
+                self.state = "armed" if self.manager.settings.wake_word_enabled else "idle"
+                await self._send_state(websocket)
+                return
 
             content = "".join(content_parts)
             if not speech_text and content:

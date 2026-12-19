@@ -47,21 +47,20 @@ class ExecutiveAgent(ToolUsingAgent):
         self,
         ctx: AgentContext,
         outputs: list[dict[str, str]],
+        *,
+        instruction: str = (
+            "Combine the above specialist notes into one concise answer. "
+            "Do not mention the specialists unless their input is surprising. "
+            "Lead with the answer."
+        ),
     ) -> AsyncIterator[AgentEvent]:
-        """Combine several specialist answers into one coherent streaming answer."""
+        """Combine several answers into one coherent streaming answer."""
         parts = "\n\n".join(f"### {out['agent']}\n{out['content']}" for out in outputs)
         messages = [
             *ctx.history,
             LLMMessage(role="user", content=ctx.message),
             LLMMessage(role="assistant", content=parts),
-            LLMMessage(
-                role="user",
-                content=(
-                    "Combine the above specialist notes into one concise answer. "
-                    "Do not mention the specialists unless their input is surprising. "
-                    "Lead with the answer."
-                ),
-            ),
+            LLMMessage(role="user", content=instruction),
         ]
         request = CompletionRequest(
             messages=messages,

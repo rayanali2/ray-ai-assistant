@@ -1,7 +1,12 @@
 """Codex exec JSONL adapter; only completed agent messages are user-visible."""
 
-from ray.llm.base import CompletionRequest
-from ray.llm.providers.cli import CLIProvider
+import asyncio
+import contextlib
+import json
+from datetime import UTC, datetime
+
+from ray.llm.base import CompletionRequest, LimitWindow, Usage
+from ray.llm.providers.cli import CLIProvider, number
 
 
 class CodexCLIProvider(CLIProvider):
@@ -9,22 +14,34 @@ class CodexCLIProvider(CLIProvider):
     login_command = "codex login"
 
     def __init__(
-        self, *, binary: str = "codex", model: str = "", timeout_seconds: float = 120
+        self,
+        *,
+        binary: str = "codex",
+        model: str = "",
+        timeout_seconds: float = 120,
+        thorough_timeout: float = 600,
     ) -> None:
-        super().__init__(binary=binary, model=model, timeout_seconds=timeout_seconds)
+        super().__init__(
+            binary=binary,
+            model=model,
+            timeout_seconds=timeout_seconds,
+            thorough_timeout=thorough_timeout,
+        )
 
     def arguments(self, request: CompletionRequest) -> list[str]:
         args = [
             "exec",
             "--json",
             "--sandbox",
-            "read-only",
+            "workspace-write" if request.can_edit else "read-only",
             "--skip-git-repo-check",
             "--ephemeral",
             "--ignore-user-config",
             "--ignore-rules",
-            "-",
         ]
+        if request.effort == "quick":
+            args += ["-c", 'model_reasoning_effort="low"']
+        args.append("-")
         if self.model:
             args += ["--model", self.model]
         return args
@@ -34,5 +51,93 @@ class CodexCLIProvider(CLIProvider):
             item = event.get("item")
             if isinstance(item, dict) and item.get("type") == "agent_message":
                 text = item.get("text")
-                return text if isinstance(text, str) else ""
+                if isinstance(text, str):
+                    # Each message is whole; without a break they would run together.
+                    return f"\n\n{text}" if emitted else text
         return ""
+
+    def usage(self, event: dict[str, object]) -> Usage | None:
+        usage = event.get("usage")
+        if event.get("type") != "turn.completed" or not isinstance(usage, dict):
+            return None
+        return Usage(
+            input_tokens=number(usage, "input_tokens"),
+            cached_tokens=number(usage, "cached_input_tokens"),
+            output_tokens=number(usage, "output_tokens"),
+            model=self.model,
+        )
+
+    async def read_limits(self) -> list[LimitWindow]:
+        """Codex's own app server reports the allowance without a model call."""
+        binary = await asyncio.to_thread(self.executable)
+        if binary is None:
+            return []
+        proc: asyncio.subprocess.Process | None = None
+        try:
+            async with asyncio.timeout(30):
+                proc = await asyncio.create_subprocess_exec(
+                    binary,
+                    "app-server",
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                    limit=4 * 1024 * 1024,
+                )
+                assert proc.stdin is not None and proc.stdout is not None
+                messages: tuple[dict[str, object], ...] = (
+                    {
+                        "id": 1,
+                        "method": "initialize",
+                        "params": {"clientInfo": {"name": "ray", "version": "1"}},
+                    },
+                    {"method": "initialized"},
+                    {"id": 2, "method": "account/rateLimits/read"},
+                )
+                for message in messages:
+                    proc.stdin.write(json.dumps(message).encode() + b"\n")
+                await proc.stdin.drain()
+                async for line in proc.stdout:
+                    reply = json.loads(line)
+                    if isinstance(reply, dict) and reply.get("id") == 2:
+                        return parse_rate_limits(reply.get("result"))
+        except (OSError, ValueError, TimeoutError):
+            return []
+        finally:
+            if proc is not None and proc.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    proc.kill()
+                await proc.wait()
+        return []
+
+
+def parse_rate_limits(result: object) -> list[LimitWindow]:
+    limits = result.get("rateLimits") if isinstance(result, dict) else None
+    windows: list[LimitWindow] = []
+    for slot in ("primary", "secondary"):
+        window = limits.get(slot) if isinstance(limits, dict) else None
+        used = window.get("usedPercent") if isinstance(window, dict) else None
+        if not isinstance(window, dict) or not isinstance(used, int | float):
+            continue
+        minutes = number(window, "windowDurationMins")
+        resets = window.get("resetsAt")
+        windows.append(
+            LimitWindow(
+                key=slot,
+                label=_window_label(minutes),
+                used_percent=float(used),
+                resets_at=datetime.fromtimestamp(resets, UTC)
+                if isinstance(resets, int | float)
+                else None,
+            )
+        )
+    return windows
+
+
+def _window_label(minutes: int) -> str:
+    if minutes == 300:
+        return "Five-hour session"
+    if minutes == 10_080:
+        return "Week"
+    if minutes and minutes % 1_440 == 0:
+        return f"{minutes // 1_440} days"
+    return f"{minutes // 60} hours" if minutes >= 60 else "Current window"

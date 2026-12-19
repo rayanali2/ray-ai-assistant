@@ -39,7 +39,12 @@ def scripted(monkeypatch):
                 for event in events:
                     if isinstance(event, Exception):
                         raise event
-                    yield SimpleNamespace(text=event, function_calls=None, usage_metadata=None)
+                    content = SimpleNamespace(parts=[SimpleNamespace(text=event)])
+                    yield SimpleNamespace(
+                        candidates=[SimpleNamespace(content=content)],
+                        function_calls=None,
+                        usage_metadata=None,
+                    )
 
             return stream()
 
@@ -108,7 +113,7 @@ async def test_complete_tries_lite_and_skips_primary_until_reset(scripted):
 
 @pytest.mark.parametrize("streaming", [False, True])
 @pytest.mark.parametrize("fallback_models", ["", "lite"])
-async def test_registry_skips_all_cooled_models_and_explains_mock(
+async def test_registry_skips_cooled_models_and_names_who_answered_instead(
     scripted, streaming, fallback_models
 ):
     provider, calls, clock = scripted(
@@ -116,9 +121,10 @@ async def test_registry_skips_all_cooled_models_and_explains_mock(
         fallback_models=fallback_models,
     )
     registry = ProviderRegistry(
-        Settings(_env_file=None, llm_provider="gemini", llm_fallback_provider="mock")
+        Settings(_env_file=None, llm_provider="gemini", llm_fallback_provider="ollama")
     )
     registry.register("gemini", provider)
+    registry.register("ollama", FakeProvider(["from ollama"], name="ollama"))
     degradations = []
 
     async def answer():
@@ -130,26 +136,28 @@ async def test_registry_skips_all_cooled_models_and_explains_mock(
 
     for _ in range(2):
         text = await answer()
-        assert "Canned response" in text and "daily quota used up" in text
-        assert registry.active_provider == registry.answering_provider == "mock"
+        assert text == "from ollama"
+        assert registry.active_provider == registry.answering_provider == "ollama"
+        assert "quota used up" in degradations[-1].reason
     assert calls == (["primary", "lite"] if fallback_models else ["primary"])
     assert len(degradations) == 2
     assert "fake-test-key" not in json.dumps([i.detail for i in registry.describe()])
     clock[0] += 37921
+    registry.forgive("gemini")
     assert await answer() == "real answer"
     assert registry.active_provider == registry.answering_provider == "gemini"
 
 
 @pytest.mark.parametrize("streaming", [False, True])
-async def test_router_mock_output_is_unchanged_during_gemini_cooldown(scripted, streaming):
+async def test_router_output_is_unchanged_during_gemini_cooldown(scripted, streaming):
     provider, calls, _ = scripted({"primary": [[quota()]]}, fallback_models="")
     registry = ProviderRegistry(
-        Settings(_env_file=None, llm_provider="gemini", llm_fallback_provider="mock")
+        Settings(_env_file=None, llm_provider="gemini", llm_fallback_provider="ollama")
     )
     registry.register("gemini", provider)
     structured = '{"agents": ["executive"]}'
-    registry.register("mock", FakeProvider(name="mock", chunks=[structured]))
-    assert "daily quota used up" in (await registry.complete(REQUEST)).text
+    registry.register("ollama", FakeProvider(name="ollama", chunks=[structured]))
+    assert (await registry.complete(REQUEST)).provider == "ollama"
     assert provider.cooldown_detail()
 
     if streaming:
@@ -199,7 +207,7 @@ async def test_attribution_is_task_local_and_router_does_not_overwrite_it():
             _env_file=None,
             llm_provider="gemini",
             llm_router_provider="ollama",
-            llm_fallback_provider="mock",
+            llm_fallback_provider="ollama",
         )
     )
     registry.register("gemini", FakeProvider(name="gemini"))
@@ -221,15 +229,16 @@ async def test_attribution_is_task_local_and_router_does_not_overwrite_it():
 async def test_health_reports_quota_not_missing_key(scripted, monkeypatch, auth_client):
     provider, _, _ = scripted({"primary": [[quota()]]}, fallback_models="")
     registry = ProviderRegistry(
-        Settings(_env_file=None, llm_provider="gemini", llm_fallback_provider="mock")
+        Settings(_env_file=None, llm_provider="gemini", llm_fallback_provider="ollama")
     )
     registry.register("gemini", provider)
+    registry.register("ollama", FakeProvider(name="ollama"))
     await registry.complete(REQUEST)
     monkeypatch.setattr(health, "get_registry", lambda: registry)
     result = (await auth_client.get("/health")).json()
-    assert result["llm_provider"] == "mock"
+    assert result["llm_provider"] == "ollama"
     assert "daily quota used up" in result["diagnostics"]["gemini_quota"]
-    assert "No model configured" not in result["diagnostics"]["suggestion"]
+    assert "No model configured" not in result["diagnostics"].get("suggestion", "")
 
 
 async def test_healthy_primary_never_calls_lite(scripted):
