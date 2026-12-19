@@ -24,6 +24,8 @@ class ProviderEntry:
     reports_limits: bool = False
     """Whether it exposes a remaining allowance. If not, the person can enter one."""
     reports_tokens: bool = True
+    searches: bool = False
+    """It searches the web itself, so Ray's own search tools would only get in the way."""
     projects: Literal["none", "read", "edit"] = "none"
     """What its agent may be trusted with in a project, given the sandbox it offers."""
 
@@ -56,6 +58,7 @@ CATALOG: tuple[ProviderEntry, ...] = (
         good_at="current events, what people are saying on X, and live web search",
         aliases=("grok", "xai"),
         connect="grok login",
+        searches=True,
     ),
     ProviderEntry(
         name="devin_cli",

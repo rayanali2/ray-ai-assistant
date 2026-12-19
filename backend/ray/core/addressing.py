@@ -35,11 +35,20 @@ _PATTERNS = tuple(
 
 
 def asked_for(message: str) -> tuple[ProviderEntry, ...]:
+    return read(message)[0]
+
+
+def read(message: str) -> tuple[tuple[ProviderEntry, ...], str]:
+    """Who was asked, and what for, without the part that says whom to ask.
+
+    A provider that is told "ask Claude and ChatGPT which is better" tries to ask them.
+    """
     for pattern in _PATTERNS:
         match = pattern.search(message)
         if match is None:
             continue
         names = re.findall(_NAME, match["who"], re.IGNORECASE)
         found = {entry.name: entry for name in names if (entry := resolve(name))}
-        return tuple(found.values())
-    return ()
+        task = (message[: match.start()] + message[match.end() :]).strip(" \t\n,:")
+        return tuple(found.values()), task or message
+    return (), message

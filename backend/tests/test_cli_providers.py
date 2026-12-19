@@ -154,15 +154,24 @@ async def test_claude_result_without_partial_events(tmp_path):
     assert (await provider.complete(REQUEST)).text == "Hi"
 
 
-@pytest.mark.parametrize(
-    ("cls", "event"),
-    [
-        (ClaudeCLIProvider, CLAUDE_EVENTS[2]),
-        (CodexCLIProvider, CODEX_EVENTS[4]),
-    ],
-)
-async def test_text_arrives_before_process_exit_and_no_midstream_fallback(tmp_path, cls, event):
-    provider = cls(
+async def test_codex_progress_remarks_are_not_part_of_the_answer(tmp_path):
+    remark = {"type": "agent_message", "text": "I will look at the files."}
+    events = [{"type": "item.completed", "item": remark}, *CODEX_EVENTS]
+    body = "sys.stdin.read()\n" + "\n".join(f"print({json.dumps(e)!r})" for e in events)
+    provider = CodexCLIProvider(binary=fake_cli(tmp_path, body))
+    assert (await provider.complete(REQUEST)).text == "Hello Ray"
+
+
+def test_codex_has_a_shell_only_when_it_is_given_a_project(tmp_path):
+    chat = CodexCLIProvider().arguments(REQUEST)
+    work = CodexCLIProvider().arguments(CompletionRequest(messages=[], workspace=tmp_path))
+    assert "shell_tool" in chat and "shell_tool" not in work
+    assert "workspace-write" not in chat + work
+
+
+async def test_text_arrives_before_process_exit_and_no_midstream_fallback(tmp_path):
+    event = CLAUDE_EVENTS[2]
+    provider = ClaudeCLIProvider(
         binary=fake_cli(
             tmp_path, f"sys.stdin.read(); print({json.dumps(event)!r}, flush=True); time.sleep(5)"
         ),

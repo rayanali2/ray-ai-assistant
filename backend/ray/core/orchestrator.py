@@ -28,7 +28,7 @@ from ray.agents.planning import PlanningAgent
 from ray.agents.research import ResearchAgent
 from ray.agents.router import ExecutiveRouter, RoutingDecision
 from ray.config import Settings, get_settings
-from ray.core.addressing import asked_for
+from ray.core import addressing
 from ray.core.contracts import RayRequest, TraceEvent, TraceStage
 from ray.core.events import (
     ApprovalEvent,
@@ -91,12 +91,20 @@ def _who_was_asked(request: RayRequest) -> tuple[ProviderEntry, ...]:
     if request.provider:
         entry = BY_NAME.get(request.provider)
         return (entry,) if entry else ()
-    return asked_for(request.message)
+    return addressing.asked_for(request.message)
+
+
+def _withheld(asked: tuple[ProviderEntry, ...]) -> tuple[str, ...]:
+    """Someone asked for by name may not pass the question on to someone else."""
+    if len(asked) != 1:
+        return ()
+    return ("providers.ask", "web.", "news.") if asked[0].searches else ("providers.ask",)
 
 
 def _briefing(ctx: AgentContext) -> str:
     """What a provider needs when it cannot see the conversation."""
-    parts = [ctx.message]
+    task = addressing.read(ctx.message)[1]
+    parts = [f"Answer for yourself, in your own words: {task}"]
     if ctx.history:
         recent = "\n".join(f"{m.role}: {m.content[:500]}" for m in ctx.history[-4:])
         parts.append(f"Recent conversation, for context:\n{recent}")
@@ -264,6 +272,7 @@ class Orchestrator:
             notes=notes.text,
             providers=await provider_service.brief(session),
             answering_as=asked[0].label if len(asked) == 1 else "",
+            withheld=_withheld(asked),
         )
 
         agent_name = "executive"

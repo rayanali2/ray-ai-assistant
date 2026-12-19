@@ -127,7 +127,9 @@ async def test_the_chosen_provider_answers_itself_and_cannot_pass_it_on(session,
     )
 
     assert "".join(e.text for e in events if isinstance(e, TokenEvent)) == "From Grok"
-    assert not any(tool.name.startswith("providers.") for tool in grok.calls[0].tools)
+    offered = {tool.name for tool in grok.calls[0].tools}
+    assert "tasks.list" in offered
+    assert not offered & {"providers.ask", "web.search", "news.headlines"}
 
 
 async def test_several_providers_are_asked_and_a_failure_among_them_is_reported(

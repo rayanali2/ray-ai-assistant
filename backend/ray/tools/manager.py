@@ -56,6 +56,9 @@ class Tool:
     an action they can read, not a JSON blob."""
     timeout_seconds: float | None = None
     """For a tool whose real work takes longer than the usual limit."""
+    prepare: Callable[[dict[str, object]], dict[str, object]] | None = None
+    """Fills in choices the model left open, before the call is shown for approval, so
+    that what is approved is exactly what later runs."""
 
     def spec(self) -> ToolSpec:
         return ToolSpec(
@@ -113,6 +116,12 @@ class ToolManager:
             return ToolResult(
                 tool=name, status="denied", error=f"{name} is switched off in Settings."
             )
+
+        if tool.prepare is not None:
+            try:
+                arguments = tool.prepare(arguments)
+            except (ServiceError, ValueError, KeyError, TypeError) as exc:
+                return ToolResult(tool=name, status="failed", error=str(exc))
 
         if tool.side_effect and not self._standing_allowed(tool, mode):
             return await self._request_approval(ctx, tool, arguments)

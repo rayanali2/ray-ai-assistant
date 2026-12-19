@@ -19,11 +19,14 @@ EXCERPT_CHARS = 700
 _WORD = re.compile(r"[a-z0-9][a-z0-9+#.]*[a-z0-9+#]|[a-z0-9]", re.IGNORECASE)
 _HEADING = re.compile(r"^#{1,6}\s+(?P<title>.+?)\s*#*$")
 _COMMON = frozenset(
-    """a about all also am an and any are as ask at be been but by can could did do does for from
-    get give had has have he her him his how i if in into is it its just know latest let like
-    make me more most my need new not now of on or our out please say she should so some
-    tell than that the their them then there these they this those to up us use using was we
-    were what when where which who why will with would you your""".split()
+    """a about after again all also am an and any anything are as ask at back be been before best
+    but by can check could current did do does done find first for from get getting give go going
+    good great had has have he help her here him his how i if in into is it its just know last
+    latest let like list look make many me more most much my need new next no not now of off ok
+    on one only open or our out over please put read right say see send she should show so some
+    something still take tell than that the their them then there these they thing things think
+    this those time to today tomorrow tonight two up us use using very want was way we week well
+    were what when where which who why will with work would write yes yesterday you your""".split()
 )
 # Vaults collect pasted keys. These never leave, whatever was asked.
 _SECRETS = re.compile(
@@ -46,6 +49,8 @@ class Excerpt:
     score: float
     coverage: float
     """How much of the question's distinctive vocabulary this section contains, 0 to 1."""
+    matched: int
+    """How many different words of the question it contains."""
 
 
 @dataclass
@@ -138,10 +143,9 @@ class VaultIndex:
         ranked: list[Excerpt] = []
         for section in sections:
             score = matched = 0.0
-            for term in wanted:
-                count = section.terms.get(term, 0)
-                if not count:
-                    continue
+            present = [term for term in wanted if term in section.terms]
+            for term in present:
+                count = section.terms[term]
                 matched += weight[term]
                 damp = 1.2 * (0.25 + 0.75 * section.length / average)
                 score += weight[term] * count * 2.2 / (count + damp)
@@ -154,6 +158,7 @@ class VaultIndex:
                         text=redact(_clip(section.text, wanted)),
                         score=round(score, 2),
                         coverage=round(matched / total, 2),
+                        matched=len(present),
                     )
                 )
         ranked.sort(key=lambda excerpt: excerpt.score, reverse=True)

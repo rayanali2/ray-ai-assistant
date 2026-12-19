@@ -41,9 +41,9 @@ log = structlog.get_logger()
 
 Role = Literal["agent", "router", "delegate"]
 
-COOLDOWN_SECONDS = 60.0
-"""How long a provider that just failed is passed over, so one outage does not slow
-every turn. Naming the provider skips the wait."""
+COOLDOWN_SECONDS = (60.0, 300.0, 900.0)
+"""How long a provider is passed over after its first, second and later failures in a
+row, so an outage does not slow every turn. Naming the provider skips the wait."""
 
 
 @dataclass(frozen=True)
@@ -82,6 +82,10 @@ def watching(sink: Callable[[Activity], None] | None) -> Iterator[None]:
         yield
     finally:
         _activity.reset(token)
+
+
+def pinned_provider() -> ProviderName | None:
+    return _pinned.get()
 
 
 @contextmanager
@@ -190,6 +194,7 @@ class ProviderRegistry:
             "answering_provider", default=None
         )
         self._passed_over: dict[str, tuple[float, str]] = {}
+        self._failures: dict[str, int] = {}
         self._limits: dict[str, tuple[LimitWindow, ...]] = {}
         self.on_call: Callable[[CallRecord], None] | None = None
         """Told about every finished call. The app points this at the usage ledger."""
@@ -385,6 +390,7 @@ class ProviderRegistry:
 
     def _answered(self, provider: LLMProvider, role: Role) -> None:
         self._passed_over.pop(provider.name, None)
+        self._failures.pop(provider.name, None)
         self._unavailable.pop(provider.name, None)
         if role == "agent":
             self.active_provider = provider.name
@@ -400,7 +406,10 @@ class ProviderRegistry:
         log.warning("llm.provider_failed", provider=provider.name, error=str(exc))
         call.failed(str(exc))
         if exc.is_retryable:
-            self._passed_over[provider.name] = (time.monotonic() + COOLDOWN_SECONDS, str(exc))
+            count = self._failures.get(provider.name, 0)
+            self._failures[provider.name] = count + 1
+            wait = COOLDOWN_SECONDS[min(count, len(COOLDOWN_SECONDS) - 1)]
+            self._passed_over[provider.name] = (time.monotonic() + wait, str(exc))
             if on_degrade is not None:
                 on_degrade(Degradation(failed_provider=provider.name, reason=str(exc)))
         return exc

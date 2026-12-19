@@ -8,6 +8,7 @@ import shutil
 import signal
 from abc import abstractmethod
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from tempfile import TemporaryDirectory
 
 from ray.llm.base import (
@@ -34,6 +35,8 @@ class CLIProvider(LLMProvider):
     login_command = ""
     plain_text = False
     """The CLI prints its answer as it is, rather than as JSON lines."""
+    last_message_only = False
+    """It sends whole messages, and all but the last are remarks about its progress."""
 
     def __init__(
         self,
@@ -176,6 +179,7 @@ class CLIProvider(LLMProvider):
                         await proc.stdin.drain()
                     proc.stdin.close()
                     emitted = False
+                    held = ""
                     async for line in proc.stdout:
                         if self.plain_text:
                             if line.strip() or emitted:
@@ -187,12 +191,16 @@ class CLIProvider(LLMProvider):
                         chunk = self._read(line, emitted)
                         if chunk.text:
                             emitted = True
+                            if self.last_message_only:
+                                held, chunk = chunk.text, replace(chunk, text="")
                         if chunk.text or chunk.usage is not None or chunk.limits:
                             yield chunk
                     code = await proc.wait()
                     await stderr_task
                     if code or not emitted:
                         raise self.failure(diagnostics, f"stopped without an answer (exit {code})")
+                    if held:
+                        yield Chunk(text=held)
                     yield Chunk(is_final=True)
             except TimeoutError as exc:
                 raise ProviderUnavailableError(

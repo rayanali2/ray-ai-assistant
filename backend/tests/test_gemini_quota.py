@@ -5,12 +5,19 @@ import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from google.genai.errors import ClientError, ServerError
 
 from ray.api.routes import health
 from ray.config import Settings
-from ray.llm.base import CompletionRequest, LLMMessage, ProviderUnavailableError, RateLimitedError
+from ray.llm.base import (
+    CompletionRequest,
+    LLMMessage,
+    ProviderRequestError,
+    ProviderUnavailableError,
+    RateLimitedError,
+)
 from ray.llm.providers import gemini
 from ray.llm.quota import quota_delay
 from ray.llm.registry import ProviderRegistry
@@ -191,14 +198,26 @@ async def test_stream_model_fallback_finishes_normally(scripted):
     assert calls == ["primary", "lite"]
 
 
-async def test_nonquota_errors_do_not_try_model_fallback(scripted):
-    provider, calls, _ = scripted(
-        {"primary": [[ServerError(503, {"error": {"message": "offline"}})]]}
+@pytest.mark.parametrize("failure", ["overloaded", "timeout"])
+async def test_an_overloaded_model_is_rested_and_the_next_one_answers(scripted, failure):
+    error = (
+        ServerError(503, {"error": {"message": "offline"}})
+        if failure == "overloaded"
+        else httpx.ReadTimeout("slow")
     )
-    with pytest.raises(ProviderUnavailableError):
+    provider, calls, _ = scripted({"primary": [[error]], "lite": [["one"], ["two"]]})
+    assert (await provider.complete(REQUEST)).text == "one"
+    assert (await anext(provider.stream(REQUEST))).text == "two"
+    assert calls == ["primary", "lite", "lite"]
+    assert provider.info().configured
+
+
+async def test_a_rejected_request_does_not_try_another_model(scripted):
+    error = ClientError(400, {"error": {"message": "bad request"}})
+    provider, calls, _ = scripted({"primary": [[error]]})
+    with pytest.raises(ProviderRequestError):
         await provider.complete(REQUEST)
     assert calls == ["primary"]
-    assert provider.info().detail == ""
 
 
 async def test_attribution_is_task_local_and_router_does_not_overwrite_it():
@@ -239,6 +258,16 @@ async def test_health_reports_quota_not_missing_key(scripted, monkeypatch, auth_
     assert result["llm_provider"] == "ollama"
     assert "daily quota used up" in result["diagnostics"]["gemini_quota"]
     assert "No model configured" not in result["diagnostics"].get("suggestion", "")
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_a_timeout_is_a_provider_failure_and_not_a_crash(scripted, streaming):
+    provider, _, _ = scripted({"primary": [[httpx.ReadTimeout("slow")]]}, fallback_models="")
+    with pytest.raises(ProviderUnavailableError, match="did not answer in time"):
+        if streaming:
+            _ = [chunk async for chunk in provider.stream(REQUEST)]
+        else:
+            await provider.complete(REQUEST)
 
 
 async def test_healthy_primary_never_calls_lite(scripted):

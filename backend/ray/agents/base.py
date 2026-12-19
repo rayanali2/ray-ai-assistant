@@ -44,6 +44,8 @@ class AgentContext:
     """Which other AI providers can be asked, and how much allowance each has left."""
     answering_as: str = ""
     """The provider the person asked for by name, if they did."""
+    withheld: tuple[str, ...] = ()
+    """Prefixes of tools this turn must not use."""
 
 
 @dataclass(frozen=True)

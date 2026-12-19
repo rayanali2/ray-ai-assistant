@@ -8,10 +8,26 @@ from datetime import UTC, datetime
 from ray.llm.base import CompletionRequest, LimitWindow, Usage
 from ray.llm.providers.cli import CLIProvider, number
 
+# Codex is a coding agent, and left alone it answers a chat message by exploring the
+# disk. In conversation it gets no shell, browser, or connected apps. Given a project,
+# it gets its shell back, because that is how it reads files.
+_NEVER = (
+    "apps",
+    "plugins",
+    "browser_use",
+    "browser_use_external",
+    "computer_use",
+    "multi_agent",
+    "image_generation",
+    "hooks",
+)
+_SHELL = ("shell_tool", "unified_exec")
+
 
 class CodexCLIProvider(CLIProvider):
     name = "codex_cli"
     login_command = "codex login"
+    last_message_only = True
 
     def __init__(
         self,
@@ -39,6 +55,11 @@ class CodexCLIProvider(CLIProvider):
             "--ignore-user-config",
             "--ignore-rules",
         ]
+        for feature in _NEVER if request.workspace else _NEVER + _SHELL:
+            args += ["--disable", feature]
+        if request.workspace is None:
+            # Instruction files written for coding sessions have no place in a chat.
+            args += ["-c", "project_doc_max_bytes=0"]
         if request.effort == "quick":
             args += ["-c", 'model_reasoning_effort="low"']
         args.append("-")
@@ -51,9 +72,7 @@ class CodexCLIProvider(CLIProvider):
             item = event.get("item")
             if isinstance(item, dict) and item.get("type") == "agent_message":
                 text = item.get("text")
-                if isinstance(text, str):
-                    # Each message is whole; without a break they would run together.
-                    return f"\n\n{text}" if emitted else text
+                return text if isinstance(text, str) else ""
         return ""
 
     def usage(self, event: dict[str, object]) -> Usage | None:

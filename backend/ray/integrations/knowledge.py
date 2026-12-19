@@ -99,6 +99,7 @@ class ObsidianAdapter(Adapter):
                 "preview": item.text,
                 "score": item.score,
                 "coverage": item.coverage,
+                "matched": item.matched,
             }
             for item in found
         ]

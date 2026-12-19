@@ -111,7 +111,17 @@ class Settings(BaseSettings):
     # the question are ever sent to a provider.
     obsidian_vault: str = ""
     obsidian_exclude: Annotated[list[str], NoDecode, BeforeValidator(_parse_list)] = Field(
-        default_factory=lambda: ["00-System", "06-Inbox", "07-Templates", "Tools", "templates"]
+        # Drafts, templates, and the instruction files written for coding agents.
+        default_factory=lambda: [
+            "00-System",
+            "06-Inbox",
+            "07-Templates",
+            "Templates",
+            "Tools",
+            "AGENTS.md",
+            "CLAUDE.md",
+            "GEMINI.md",
+        ]
     )
     # Characters of notes a single turn may carry (about 400 tokens). 0 turns it off.
     obsidian_context_chars: int = Field(default=1_600, ge=0)

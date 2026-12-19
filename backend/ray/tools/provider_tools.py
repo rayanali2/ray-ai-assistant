@@ -12,7 +12,7 @@ from typing import Any
 from ray.config import get_settings
 from ray.llm.base import CompletionRequest, LLMError, LLMMessage
 from ray.llm.catalog import CATALOG, ProviderEntry, resolve
-from ray.llm.registry import get_registry, pinned_to
+from ray.llm.registry import get_registry, pinned_provider, pinned_to
 from ray.services import workspace_service
 from ray.services.errors import ServiceError
 from ray.tools.manager import Tool, ToolContext
@@ -80,10 +80,20 @@ async def _ask(_: ToolContext, arguments: dict[str, object]) -> dict[str, object
 
 
 def _coder(arguments: dict[str, object]) -> ProviderEntry:
-    entry = _entries(arguments.get("provider") or "claude_cli")[0]
+    # Someone asked for by name does the work; the model cannot hand it to another.
+    entry = _entries(pinned_provider() or arguments.get("provider") or "claude_cli")[0]
     if entry.projects == "none":
         raise ServiceError(f"{entry.label} cannot work in a project. Use claude_cli or codex_cli.")
     return entry
+
+
+def _prepare_change(arguments: dict[str, object]) -> dict[str, object]:
+    project = workspace_service.find(str(arguments.get("project", "")))
+    return {
+        "project": project.name,
+        "task": _task(arguments),
+        "provider": _coder(arguments).name,
+    }
 
 
 async def _review(_: ToolContext, arguments: dict[str, object]) -> dict[str, object]:
@@ -171,6 +181,7 @@ PROVIDER_TOOLS: tuple[Tool, ...] = (
         "branch in a separate checkout. Asks the user first.",
         parameters=_WORK,
         handler=_change,
+        prepare=_prepare_change,
         side_effect=True,
         standing_allow_eligible=False,
         summarise=lambda args: (

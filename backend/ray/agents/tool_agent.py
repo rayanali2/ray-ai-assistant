@@ -76,10 +76,7 @@ class ToolUsingAgent(Agent, ABC):
 
     async def run(self, ctx: AgentContext) -> AsyncIterator[AgentEvent]:
         conversation: list[LLMMessage] = []
-        allowed = self.spec.tools
-        if ctx.answering_as:
-            # It was asked to answer, so it may not pass the question on.
-            allowed = tuple(name for name in allowed if not name.startswith("providers."))
+        allowed = tuple(name for name in self.spec.tools if not name.startswith(ctx.withheld))
 
         answer = ""
         for round_number in range(MAX_TOOL_ROUNDS + 1):

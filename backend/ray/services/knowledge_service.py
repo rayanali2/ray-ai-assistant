@@ -12,8 +12,8 @@ from ray.integrations.knowledge import ObsidianAdapter
 from ray.services import integration_service
 from ray.services.errors import ServiceError
 
-MIN_COVERAGE = 0.5
-"""A section must contain at least half of the question's distinctive vocabulary."""
+MIN_COVERAGE = 0.6
+"""A section must contain most of the question's distinctive vocabulary."""
 
 _ADDRESS = re.compile(r"^\s*(?:hey\s+|ok(?:ay)?\s+)?ray\b[\s,:.!-]*", re.IGNORECASE)
 
@@ -53,7 +53,9 @@ async def relevant(
     blocks: list[str] = []
     sources: list[str] = []
     for match in found.data["matches"]:
-        if match["coverage"] < MIN_COVERAGE or not match["preview"]:
+        # Notes go to a third party, so one shared word is not enough to send one. The
+        # model can still look something up deliberately with ``knowledge.search``.
+        if match["coverage"] < MIN_COVERAGE or match["matched"] < 2 or not match["preview"]:
             continue
         title = f"{match['name']}: {match['heading']}" if match["heading"] else match["name"]
         block = f"### {title}\n{match['preview']}"

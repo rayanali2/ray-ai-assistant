@@ -9,6 +9,7 @@ import math
 import time
 from collections.abc import AsyncIterator
 
+import httpx
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
@@ -17,6 +18,7 @@ from ray.llm.base import (
     Chunk,
     Completion,
     CompletionRequest,
+    LLMError,
     LLMProvider,
     ProviderInfo,
     ProviderRequestError,
@@ -94,7 +96,7 @@ def _usage_of(usage: types.GenerateContentResponseUsageMetadata | None, model: s
     )
 
 
-def _translate(exc: genai_errors.APIError) -> Exception:
+def _translate(exc: genai_errors.APIError) -> LLMError:
     """Map vendor errors onto Ray's retryable/not-retryable distinction."""
     status = exc.code or 0
     if status == 429:
@@ -102,10 +104,25 @@ def _translate(exc: genai_errors.APIError) -> Exception:
     # 404 means the configured model does not exist for this key. That is a
     # configuration problem, and the useful response is the same as for an outage:
     # answer from the fallback instead of failing the turn.
+    message = exc.message or str(exc)
     if status in (404, 503) or status >= 500 or status == 0:
-        return ProviderUnavailableError(str(exc), provider="gemini")
-    return ProviderRequestError(str(exc), provider="gemini")
+        return ProviderUnavailableError(message, provider="gemini")
+    return ProviderRequestError(message, provider="gemini")
 
+
+# The SDK reports an HTTP error as its own type but lets a timeout or a dropped
+# connection through as whatever its transport raised.
+_TRANSPORT_ERRORS = (httpx.HTTPError, TimeoutError, OSError)
+
+
+def _unreachable(exc: Exception) -> ProviderUnavailableError:
+    timed_out = isinstance(exc, TimeoutError | httpx.TimeoutException)
+    reason = "did not answer in time" if timed_out else "could not be reached"
+    return ProviderUnavailableError(reason, provider="gemini")
+
+
+OVERLOAD_SECONDS = 300.0
+_OVERLOADED = "overloaded"
 
 # Default request deadline. 15 seconds is enough for a healthy Gemini response
 # while preventing a hung/overloaded model from blocking the fallback chain.
@@ -143,15 +160,25 @@ class GeminiProvider(LLMProvider):
             ),
         )
 
-    def _quota_error(self, model: str, exc: genai_errors.APIError) -> Exception:
+    def _rest(self, model: str, error: LLMError) -> LLMError:
+        """Leave an overloaded model alone for a while. Google's free tier often has
+        one model down and another answering at once."""
+        if len(self._models) > 1:
+            self._cooldowns[model] = (time.monotonic() + OVERLOAD_SECONDS, _OVERLOADED)
+        return error
+
+    def _quota_error(self, model: str, exc: genai_errors.APIError) -> LLMError:
         if exc.code == 429:
             delay, scope = quota_delay(exc.details)
             self._cooldowns[model] = (time.monotonic() + delay, scope)
             return RateLimitedError(self._quota_detail(model), provider=self.name)
-        return _translate(exc)
+        error = _translate(exc)
+        return self._rest(model, error) if error.is_retryable else error
 
     def _quota_detail(self, model: str) -> str:
         until, scope = self._cooldowns[model]
+        if scope == _OVERLOADED:
+            return f"Gemini is overloaded ({model})"
         seconds = max(0, until - time.monotonic())
         remaining = f"{math.ceil(seconds / 3600)}h" if seconds >= 3600 else f"{math.ceil(seconds)}s"
         return f"Gemini {scope} quota used up ({model}) — resets in {remaining}"
@@ -165,14 +192,16 @@ class GeminiProvider(LLMProvider):
         return self.info().detail if not self._available_models() else ""
 
     async def complete(self, request: CompletionRequest) -> Completion:
-        last: Exception = RateLimitedError(self.cooldown_detail(), provider=self.name)
+        last: LLMError = RateLimitedError(self.cooldown_detail(), provider=self.name)
         for model in self._available_models():
             try:
                 return await self._complete_model(request, model)
             except genai_errors.APIError as exc:
                 last = self._quota_error(model, exc)
-                if exc.code != 429:
+                if not last.is_retryable:
                     raise last from exc
+            except _TRANSPORT_ERRORS as exc:
+                last = self._rest(model, _unreachable(exc))
         raise last
 
     async def _complete_model(self, request: CompletionRequest, model: str) -> Completion:
@@ -210,7 +239,7 @@ class GeminiProvider(LLMProvider):
         )
 
     async def stream(self, request: CompletionRequest) -> AsyncIterator[Chunk]:
-        last: Exception = RateLimitedError(self.cooldown_detail(), provider=self.name)
+        last: LLMError = RateLimitedError(self.cooldown_detail(), provider=self.name)
         for model in self._available_models():
             started = False
             try:
@@ -232,7 +261,11 @@ class GeminiProvider(LLMProvider):
                 return
             except genai_errors.APIError as exc:
                 last = self._quota_error(model, exc)
-                if started or exc.code != 429:
+                if started or not last.is_retryable:
+                    raise last from exc
+            except _TRANSPORT_ERRORS as exc:
+                last = self._rest(model, _unreachable(exc))
+                if started:
                     raise last from exc
         raise last
 

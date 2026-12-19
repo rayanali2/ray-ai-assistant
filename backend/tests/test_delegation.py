@@ -10,7 +10,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ray.config import Settings
-from ray.core.addressing import asked_for
+from ray.core.addressing import asked_for, read
 from ray.llm.base import (
     Completion,
     CompletionRequest,
@@ -26,7 +26,7 @@ from ray.llm.providers.claude_cli import ClaudeCLIProvider, parse_usage
 from ray.llm.providers.codex_cli import parse_rate_limits
 from ray.llm.providers.devin_cli import DevinCLIProvider
 from ray.llm.providers.grok_cli import GrokCLIProvider
-from ray.llm.registry import CallRecord, ProviderRegistry
+from ray.llm.registry import CallRecord, ProviderRegistry, pinned_to
 from ray.services import provider_service, workspace_service
 from ray.tools.manager import ToolContext, get_manager
 from tests.fakes import FakeProvider
@@ -55,6 +55,18 @@ REQUEST = CompletionRequest(messages=[LLMMessage(role="user", content="hi")])
 )
 def test_only_a_clear_instruction_picks_a_provider(message: str, expected: list[str]) -> None:
     assert [entry.name for entry in asked_for(message)] == expected
+
+
+@pytest.mark.parametrize(
+    ("message", "task"),
+    [
+        ("Ask Claude and ChatGPT: is this better?", "is this better?"),
+        ("Grok, what's new?", "what's new?"),
+        ("Summarise this paper using Gemini.", "Summarise this paper"),
+    ],
+)
+def test_the_task_is_passed_on_without_the_address(message: str, task: str) -> None:
+    assert read(message)[1] == task
 
 
 TOOL = ToolSpec(
@@ -312,7 +324,7 @@ async def test_changing_a_project_waits_for_approval_then_leaves_the_checkout_al
 
     asked = await get_manager().invoke(context, "providers.change_project", arguments)
     assert asked.status == "pending_approval" and asked.invocation_id
-    assert asked.data["summary"] == "Let Claude change demo app on a new branch: Update the message"
+    assert asked.data["summary"] == "Let Claude change Demo App on a new branch: Update the message"
     assert worker.saw == [] and not await _branches(repository)
 
     done = await get_manager().execute_approved(session, user_id, asked.invocation_id)
@@ -322,6 +334,24 @@ async def test_changing_a_project_waits_for_approval_then_leaves_the_checkout_al
     assert (repository / "main.py").read_text() == "print('old')\n"
     assert not (repository / "extra.py").exists()
     assert ".env" not in worker.saw
+
+
+async def test_the_provider_that_was_approved_is_the_one_that_works(
+    repository: Path, session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    """Approval arrives in a later request, when nobody is being asked by name."""
+    with pinned_to("codex_cli"):
+        asked = await get_manager().invoke(
+            ToolContext(session=session, user_id=user_id),
+            "providers.change_project",
+            {"project": "Demo App", "task": "Tidy", "provider": "claude_cli"},
+        )
+    assert asked.data["payload"] == {
+        "project": "Demo App",
+        "task": "Tidy",
+        "provider": "codex_cli",
+    }
+    assert "Let ChatGPT change" in str(asked.data["summary"])
 
 
 async def test_reviewing_a_project_needs_no_approval_and_leaves_nothing_behind(
