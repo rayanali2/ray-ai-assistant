@@ -284,6 +284,22 @@ def _repair_migrations() -> None:
         )
 
 
+def _migrate() -> None:
+    """Bring the database up to this version. An update that only restarts Ray would
+    otherwise run new code against old tables."""
+    result = subprocess.run(
+        ["uv", "run", "alembic", "upgrade", "head"],
+        cwd=BACKEND,
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**_read_env(), **os.environ},
+    )
+    if result.returncode != 0:
+        print(f"ERROR: the database could not be updated, so Ray was not started.\n{result.stderr[-2000:]}")
+        sys.exit(1)
+
+
 def _install(args: argparse.Namespace) -> None:
     _require(
         "uv",
@@ -349,6 +365,7 @@ def _start(args: argparse.Namespace) -> None:
     frontend_cmd = ["pnpm", "dev"]
 
     if "backend" not in pids or not _service_port(host, port):
+        _migrate()
         print("Starting backend...")
         backend_proc = _run_bg(backend_cmd, BACKEND, LOG_FILE)
         pids["backend"] = backend_proc.pid
@@ -464,6 +481,18 @@ def _doctor(args: argparse.Namespace) -> None:  # noqa: ARG001
             except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
                 pass
         print(f"{name} CLI (optional): {state}; sign in with `{login}`")
+    # These have no quick way to report a sign-in. Ray's own Test button settles it.
+    for name, setting, command, login in (
+        ("Grok", "RAY_GROK_CLI_BINARY", "grok", "grok login"),
+        ("Devin", "RAY_DEVIN_CLI_BINARY", "devin", "devin auth login"),
+        ("Antigravity", "RAY_ANTIGRAVITY_CLI_BINARY", "agy", "agy login"),
+    ):
+        state = "installed" if shutil.which(env.get(setting, command)) else "not installed"
+        print(f"{name} CLI (optional): {state}; sign in with `{login}`")
+    for name, setting in (("Notes", "RAY_OBSIDIAN_VAULT"), ("Project folders", "RAY_PROJECT_ROOTS")):
+        folders = [Path(f.strip()).expanduser() for f in env.get(setting, "").split(",") if f.strip()]
+        missing = [str(f) for f in folders if not f.is_dir()]
+        print(f"{name} (optional): " + (f"not found: {', '.join(missing)}" if missing else "connected" if folders else f"not set; add {setting} to .env"))
     checks.append((".env exists", ENV_FILE.exists(), "Run './scripts/ray init --preset local' to create one"))
     checks.append(("RAY_API_TOKEN", bool(env.get("RAY_API_TOKEN")), "Add RAY_API_TOKEN to .env"))
     checks.append(("RAY_DATABASE_URL", bool(env.get("RAY_DATABASE_URL")), "Add RAY_DATABASE_URL to .env"))
@@ -567,9 +596,9 @@ def _init(args: argparse.Namespace) -> None:
         **preset,
     }
 
-    # Preserve an existing Gemini key when switching presets.
+    # Keep what a preset knows nothing about.
     existing = _read_env()
-    for env_key in ("GEMINI_API_KEY", "RAY_GEMINI_API_KEY"):
+    for env_key in ("GEMINI_API_KEY", "RAY_GEMINI_API_KEY", "RAY_OBSIDIAN_VAULT", "RAY_PROJECT_ROOTS"):
         if env_key in existing:
             env[env_key] = existing[env_key]
 

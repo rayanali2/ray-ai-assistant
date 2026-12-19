@@ -65,12 +65,7 @@ export function WorkflowsView({ workflows: initial }: { workflows: Workflow[] })
   }
 
   return (
-    <section className="mx-auto max-w-3xl space-y-6">
-      <div className="flex items-baseline justify-between">
-        <h1 className="text-xs text-hud-muted">Workflows</h1>
-        <span className="text-xs text-hud-accent">{workflows.length} active</span>
-      </div>
-
+    <section className="max-w-3xl space-y-6">
       {error !== null && (
         <p className="rounded border border-hud-danger/30 bg-hud-danger/10 px-3 py-2 text-sm text-hud-danger">
           {error}

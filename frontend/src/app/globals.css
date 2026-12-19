@@ -55,6 +55,13 @@ code { font-size: .92em; color: var(--ion); }
 .stage-head nav { display: flex; gap: 4px; }
 .wordmark { font-size: 21px; font-weight: 640; font-stretch: 125%; letter-spacing: -.01em; }
 
+/* The desktop window has no title bar: its buttons sit on the page, and it is moved
+   by whatever says it can be dragged. */
+[data-desktop] .wordmark { margin-left: 66px; padding-right: 80px; -webkit-app-region: drag; }
+[data-desktop] body::before { content: ""; position: fixed; inset: 0 0 auto; height: 9px; z-index: 9; -webkit-app-region: drag; }
+[data-desktop] .stage-head { padding-top: 10px; }
+[data-desktop] main:not(.stage) { padding-top: 46px; }
+
 .icon-button {
   display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--ash); flex-shrink: 0;
   transition: color .2s, background-color .2s;

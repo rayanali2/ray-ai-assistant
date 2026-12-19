@@ -5,7 +5,8 @@ import json
 import re
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
-from tempfile import TemporaryDirectory
+from pathlib import Path
+from tempfile import gettempdir
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ray.llm.base import CompletionRequest, LimitWindow, Usage
@@ -139,25 +140,28 @@ class ClaudeCLIProvider(CLIProvider):
         binary = await asyncio.to_thread(self.executable)
         if binary is None:
             return []
-        with TemporaryDirectory(prefix="ray-limits-") as cwd:
-            try:
-                async with asyncio.timeout(30):
-                    proc = await asyncio.create_subprocess_exec(
-                        binary,
-                        "-p",
-                        "/usage",
-                        "--output-format",
-                        "json",
-                        "--no-session-persistence",
-                        cwd=cwd,
-                        stdin=asyncio.subprocess.DEVNULL,
-                        stdout=asyncio.subprocess.PIPE,
-                        stderr=asyncio.subprocess.DEVNULL,
-                    )
-                    output, _ = await proc.communicate()
-                result = json.loads(output)
-            except (OSError, ValueError, TimeoutError):
-                return []
+        # One empty folder for every reading: the CLI keeps a cache for each folder it
+        # has ever been started in.
+        cwd = Path(gettempdir()) / "ray-limits"
+        await asyncio.to_thread(cwd.mkdir, exist_ok=True)
+        try:
+            async with asyncio.timeout(30):
+                proc = await asyncio.create_subprocess_exec(
+                    binary,
+                    "-p",
+                    "/usage",
+                    "--output-format",
+                    "json",
+                    "--no-session-persistence",
+                    cwd=cwd,
+                    stdin=asyncio.subprocess.DEVNULL,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                output, _ = await proc.communicate()
+            result = json.loads(output)
+        except (OSError, ValueError, TimeoutError):
+            return []
         text = result.get("result") if isinstance(result, dict) else None
         return parse_usage(text, datetime.now(UTC)) if isinstance(text, str) else []
 
