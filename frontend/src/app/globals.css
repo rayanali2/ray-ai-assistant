@@ -125,3 +125,4 @@ body {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   .boot-overlay { display: none; }
 }
+.core-canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; display: block; }
