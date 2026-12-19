@@ -24,6 +24,7 @@ from ray.db.models import AgentActivity, Message
 from ray.domain.enums import MessageRole, Modality
 from ray.llm.base import Chunk, ProviderUnavailableError, RateLimitedError
 from ray.llm.registry import ProviderRegistry
+from ray.services import conversation_service
 from tests.fakes import FakeProvider
 
 
@@ -182,6 +183,22 @@ async def test_abandoning_a_turn_stops_the_provider(session, user_id):
             break
     await turn.aclose()
     await asyncio.wait_for(stopped.wait(), 1)
+
+
+async def test_a_question_that_was_stopped_is_not_answered_with_the_next_one(session, user_id):
+    async def ask(model: FakeProvider, message: str, conversation_id=None):
+        request = _request(user_id, message, conversation_id=conversation_id)
+        return (await _collect(_orchestrator(model), session, request))[-1]
+
+    first = await ask(FakeProvider(["Hi"], name="mock"), "Hello there")
+    down = ProviderUnavailableError("x", provider="mock")
+    await ask(FakeProvider(name="mock", fail_with=down), "What is a bill?", first.conversation_id)
+    model = FakeProvider(["4"], name="mock")
+    await ask(model, "What is 2+2?", first.conversation_id)
+
+    sent = model.calls[-1].messages
+    assert [m.role for m in sent] == ["user", "assistant", "user", "assistant", "user"]
+    assert sent[3].content == conversation_service.UNANSWERED
 
 
 async def test_user_message_is_persisted_before_the_model_is_called(

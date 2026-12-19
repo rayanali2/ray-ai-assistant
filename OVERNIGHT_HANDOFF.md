@@ -85,7 +85,7 @@ Each "yes" is a real request answered through Ray on this Mac.
 
 | Check | Result |
 |---|---|
-| Backend tests | 445 passed, 1 failed |
+| Backend tests | 446 passed, 1 failed |
 | Frontend tests | 81 passed |
 | Desktop tests | 7 passed |
 | Lint, formatting, types, import rules | Clean |

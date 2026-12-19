@@ -4,7 +4,7 @@ The database boundary for chat: the orchestrator sequences, this module stores.
 """
 
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -73,6 +73,9 @@ async def add_message(
     return message
 
 
+UNANSWERED = "(This turn ended without an answer.)"
+
+
 async def history_for_model(
     session: AsyncSession, conversation_id: uuid.UUID, *, window: int
 ) -> list[LLMMessage]:
@@ -92,13 +95,14 @@ async def history_for_model(
     )
     rows = list((await session.execute(stmt)).scalars())
     rows.reverse()
-    return [
-        LLMMessage(
-            role="user" if row.role is MessageRole.USER else "assistant",
-            content=row.content,
-        )
-        for row in rows
-    ]
+    history: list[LLMMessage] = []
+    for row in rows:
+        role: Literal["user", "assistant"] = "user" if row.role is MessageRole.USER else "assistant"
+        if role == "user" and history and history[-1].role == "user":
+            # Stopped or failed. Left bare, the next answer would answer this one as well.
+            history.append(LLMMessage(role="assistant", content=UNANSWERED))
+        history.append(LLMMessage(role=role, content=row.content))
+    return history
 
 
 async def list_conversations(
