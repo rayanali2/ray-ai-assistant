@@ -524,7 +524,7 @@ def _logged_in_cli() -> str | None:
 
 def _gemini_key() -> str:
     key = os.environ.get("RAY_GEMINI_API_KEY", "").strip()
-    if key and (len(key) > 512 or not all(c.isascii() and (c.isalnum() or c in "-_") for c in key)):
+    if key and (len(key) > 512 or not all(c.isascii() and (c.isalnum() or c in "-_.") for c in key)):
         raise SystemExit("Invalid Gemini key format; paste only the API key, without quotes.")
     return key
 

@@ -2,6 +2,23 @@ import os
 import uuid
 from collections.abc import AsyncIterator
 
+TEST_TOKEN = "test-token"
+TEST_DATABASE = "ray_test"
+
+# This block runs before any ``ray`` import. Importing ``ray.main`` builds the app and
+# caches Settings, so setting the URL afterwards leaves the suite pointed at whatever
+# .env names, and the suite drops every table.
+os.environ["RAY_DATABASE_URL"] = os.environ.get(
+    "RAY_TEST_DATABASE_URL", f"postgresql+asyncpg://ray:ray@localhost:5433/{TEST_DATABASE}"
+)
+os.environ["RAY_API_TOKEN"] = TEST_TOKEN
+# Hashed embeddings: deterministic, no torch, no download. The suite tests the
+# retrieval *policy*, which must not depend on a 90 MB model (ADR-0016).
+os.environ.setdefault("RAY_EMBEDDING_BACKEND", "hashing")
+# Extraction is exercised with scripted providers in the tests that care; leaving it
+# on globally would fire a background model call from every chat test.
+os.environ.setdefault("RAY_MEMORY_EXTRACTION_ENABLED", "false")
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,24 +29,19 @@ from ray.db.models import User
 from ray.db.session import get_engine, get_sessionmaker
 from ray.main import create_app
 
-TEST_TOKEN = "test-token"
-
-# Tests must always run against a dedicated database, regardless of the local .env file.
-os.environ.setdefault("RAY_API_TOKEN", TEST_TOKEN)
-os.environ["RAY_DATABASE_URL"] = "postgresql+asyncpg://ray:ray@localhost:5433/ray_test"
-# Hashed embeddings: deterministic, no torch, no download. The suite tests the
-# retrieval *policy*, which must not depend on a 90 MB model (ADR-0016).
-os.environ.setdefault("RAY_EMBEDDING_BACKEND", "hashing")
-# Extraction is exercised with scripted providers in the tests that care; leaving it
-# on globally would fire a background model call from every chat test.
-os.environ.setdefault("RAY_MEMORY_EXTRACTION_ENABLED", "false")
-
 
 @pytest.fixture(scope="session", autouse=True)
 def _settings() -> None:
     # Ensure any .env value loaded during module import is discarded.
     get_settings.cache_clear()
     get_settings()
+
+
+def _require_test_database(url: str) -> None:
+    """Refuse destructive setup unless the resolved database is a test database."""
+    name = url.rpartition("/")[2].partition("?")[0]
+    if not name.endswith("_test"):
+        pytest.exit(f"Refusing to run: tests resolved to database {name!r}, not *_test.", 2)
 
 
 async def _ensure_test_database() -> None:
@@ -58,6 +70,7 @@ async def _ensure_test_database() -> None:
 async def _schema() -> AsyncIterator[None]:
     await _ensure_test_database()
     engine = get_engine()
+    _require_test_database(str(engine.url))
     async with engine.begin() as conn:
         from sqlalchemy import text
 
@@ -75,6 +88,7 @@ async def _clean(_schema: None) -> None:
     from sqlalchemy import text
 
     tables = ", ".join(f'"{t.name}"' for t in reversed(Base.metadata.sorted_tables))
+    _require_test_database(str(get_engine().url))
     async with get_engine().begin() as conn:
         await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
 
