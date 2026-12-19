@@ -37,7 +37,10 @@ code { font-size: .92em; color: var(--ion); }
 .stage {
   position: relative; height: 100dvh; overflow: hidden;
   display: grid; grid-template-rows: minmax(0, 1fr) clamp(132px, 21dvh, 220px) auto;
+  transition: grid-template-rows .7s var(--ease);
 }
+/* A long answer needs room to be read, so the core moves up and lets it have some. */
+.stage:has(.words-answer:not([data-short])) { grid-template-rows: minmax(0, 1fr) clamp(200px, 42dvh, 480px) auto; }
 .core-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 .core-fallback {
   position: fixed; left: 50%; top: 34%; width: 34vmin; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%;
@@ -131,7 +134,7 @@ code { font-size: .92em; color: var(--ion); }
 }
 .words-answer > div, .words-answer h3 { font-size: inherit; line-height: inherit; }
 .words-answer[data-short] { width: auto; max-width: 52ch; text-align: center; font-size: clamp(18px, 1.9vw, 23px); font-stretch: 106%; line-height: 1.4; text-wrap: balance; }
-.words-waiting { flex: none; margin: 0; color: var(--ember); }
+.text-button.words-waiting { flex: none; margin: 0; color: var(--ember); }
 
 /* The controls. */
 .stage-controls { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 10px 20px max(26px, env(safe-area-inset-bottom)); }
@@ -262,6 +265,7 @@ code { font-size: .92em; color: var(--ion); }
 
 @media (max-width: 640px) {
   .stage { grid-template-rows: minmax(0, 1fr) clamp(150px, 25dvh, 240px) auto; }
+  .stage:has(.words-answer:not([data-short])) { grid-template-rows: minmax(0, 1fr) 46dvh auto; }
   .stage-head { padding-inline: 18px 10px; }
   .stage-orbit { margin-top: 54px; height: calc(100% - 54px); }
   .orbit-node { width: 46px; height: 46px; }
@@ -271,6 +275,7 @@ code { font-size: .92em; color: var(--ion); }
 }
 @media (max-height: 560px) {
   .stage { grid-template-rows: minmax(0, 1fr) 92px auto; }
+  .stage:has(.words-answer:not([data-short])) { grid-template-rows: minmax(0, 1fr) 46dvh auto; }
   .control-row { height: 60px; }
   .mic { width: 56px; height: 56px; }
   .stage-controls { padding-bottom: 12px; }

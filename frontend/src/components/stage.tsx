@@ -298,15 +298,11 @@ function Words({ chat, heard, state, name, outcome, problem }: {
   problem: string | null;
 }) {
   const last = chat.messages[chat.messages.length - 1];
-  const box = useRef<HTMLDivElement>(null);
   // Set after mount: the server does not know what time it is where the person is.
   const [hour, setHour] = useState<number | null>(null);
   const [fresh, setFresh] = useState(true);
   useEffect(() => setHour(new Date().getHours()), []);
   useEffect(() => { if (chat.sending) setFresh(false); }, [chat.sending]);
-  useEffect(() => {
-    if (chat.sending) box.current?.scrollTo({ top: box.current.scrollHeight });
-  }, [chat.sending, last?.content]);
 
   if (state === "offline") return <p className="words-line">Ray is starting, or its backend has stopped.</p>;
   if (state === "listening") return <p className="words-line" data-quiet={heard === "" || undefined}>{heard === "" ? "Listening" : heard}</p>;
@@ -333,7 +329,7 @@ function Words({ chat, heard, state, name, outcome, problem }: {
   // A conversation restored from last time is in the sheet, not shouted on arrival.
   if (last?.role === "assistant" && !fresh) {
     const short = last.content.length < 260 && !last.content.includes("\n");
-    return <div ref={box} className="words-answer" data-short={short || undefined} tabIndex={short ? undefined : 0}><Markdown content={last.content} /></div>;
+    return <div key={last.id} className="words-answer" data-short={short || undefined} tabIndex={short ? undefined : 0}><Markdown content={last.content} /></div>;
   }
   return <p className="words-line">{hour === null ? "\u00a0" : greeting(hour, name)}</p>;
 }

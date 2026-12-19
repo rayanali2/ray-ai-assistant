@@ -22,6 +22,12 @@ from ray.llm.registry import Degradation, ProviderRegistry
 from ray.tools.types import ToolResult
 
 MAX_TOOL_ROUNDS = 3
+_HONEST = (
+    "\n\n## What you may say you did\n\n"
+    "Only a tool changes anything. Never say something is done, saved, recorded, sent or "
+    "scheduled unless a tool result in this conversation shows it. To do it, call the tool. "
+    "If no tool you have can do it, say so plainly."
+)
 _ALREADY = (
     "You already have the result of {} with those arguments, above. Use it: answer, or call "
     "the tool that does what was asked."
@@ -54,6 +60,7 @@ class ToolUsingAgent(Agent, ABC):
 
     def system_prompt(self, ctx: AgentContext) -> str:
         prompt = load_prompt(self.prompt_name).replace("{user_name}", ctx.user_name)
+        prompt += _HONEST
         if ctx.memories:
             remembered = "\n".join(f"- {m.content}" for m in ctx.memories)
             prompt += f"\n\n## What you remember about {ctx.user_name}\n\n{remembered}"
@@ -126,10 +133,8 @@ class ToolUsingAgent(Agent, ABC):
                     LLMMessage(role="user", content=self._render_tool_result(result))
                 )
                 if result.status == "pending_approval":
-                    content = (
-                        f"I've prepared that action and need your approval to proceed: "
-                        f"{result.data.get('summary', call.name)}."
-                    )
+                    summary = str(result.data.get("summary", call.name))
+                    content = f"I need your approval to {summary[:1].lower()}{summary[1:]}."
                     yield AgentToken(text=content)
                     answer += content
                     yield AgentFinished(content=answer, speech_text=to_speech(content))

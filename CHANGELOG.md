@@ -31,6 +31,9 @@ derive their app version from the `v*` tag independently.
 * Fixed: marking a task done, or changing one, always failed after you approved it.
 * Fixed: spoken names such as "Claude" and "Grok" were misheard as "clock" and "Grock".
 * Fixed: searching your notes on request ignored the vault set in `.env`.
+* Ray may only say something is done when a tool did it. Asked by name or not, it can now add
+  events, workouts, spending and learning progress from the main screen, after you approve.
+* Long answers get more of the screen and start at their first line.
 * Approvals name the task and date in words, and no longer cover the answer to a newer question.
 
 ## [0.2.1]

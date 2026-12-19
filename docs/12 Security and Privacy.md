@@ -193,7 +193,7 @@ Ray must be honest about this.
 * **Vendor programs do not receive Ray's settings or any API key from the environment.**
   That keeps Ray's secrets out of them, and keeps them on the signed-in plan instead of
   paid API credit. Prompts are not put on their command lines, which any program on the
-  machine can read. Antigravity is the exception: it accepts them no other way.
+  machine can read. The Antigravity adapter is the exception.
 * **Coding work gets a separate checkout of the last commit**, so `.env` and other ignored
   files are not in it. Its branch is never merged by Ray.
 * For local-only model generation set `RAY_LLM_PROVIDER=ollama`, `RAY_ORCHESTRATION=fixed`
