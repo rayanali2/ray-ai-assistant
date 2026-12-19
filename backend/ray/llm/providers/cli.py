@@ -33,6 +33,14 @@ _SIGNED_OUT = ("not logged in", "not authenticated", "authentication", "please l
 _OUT_OF_ALLOWANCE = ("usage limit", "rate limit", "quota", "limit reached", "too many requests")
 
 
+# A vendor's API key in the environment makes its CLI bill that key, not the plan the
+# person signed in with.
+_API_KEYS = frozenset(
+    f"{vendor}_API_KEY"
+    for vendor in ("ANTHROPIC", "OPENAI", "CODEX", "XAI", "GROK", "GEMINI", "GOOGLE")
+) | {"ANTHROPIC_AUTH_TOKEN", "GITHUB_TOKEN"}
+
+
 class CLIProvider(LLMProvider):
     login_command = ""
     install_command = ""
@@ -81,6 +89,15 @@ class CLIProvider(LLMProvider):
             f"{reason}. Run `{self.login_command}` in a terminal, then try again.",
             provider=self.name,
         )
+
+    def process_environment(self) -> dict[str, str]:
+        """The person's environment without Ray's own settings, which hold its secrets."""
+        kept = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("RAY_") and key not in _API_KEYS
+        }
+        return kept | dict(self.environment)
 
     @abstractmethod
     def arguments(self, request: CompletionRequest) -> list[str]: ...
@@ -181,7 +198,7 @@ class CLIProvider(LLMProvider):
                         *self.prepare(Path(empty)),
                         *self.arguments(request),
                         cwd=request.workspace or empty,
-                        env={**os.environ, **self.environment},
+                        env=self.process_environment(),
                         stdin=asyncio.subprocess.PIPE,
                         stdout=asyncio.subprocess.PIPE,
                         stderr=asyncio.subprocess.PIPE,

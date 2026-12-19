@@ -167,6 +167,16 @@ async def test_grok_and_devin_output_is_read(tmp_path: Path) -> None:
     assert devin.input_tokens is None
 
 
+def test_vendor_programs_never_see_rays_secrets_or_an_api_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("RAY_API_TOKEN", "RAY_NOTION_TOKEN", "GEMINI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.setenv(name, "secret")
+    environment = GrokCLIProvider(binary="grok").process_environment()
+    assert "secret" not in environment.values()
+    assert environment["PATH"] and environment["GROK_CLAUDE_MCPS_ENABLED"] == "false"
+
+
 async def test_running_out_of_allowance_is_told_apart_and_not_quoted(tmp_path: Path) -> None:
     body = "sys.stdin.read(); print('usage limit reached token=abc', file=sys.stderr); sys.exit(1)"
     with pytest.raises(RateLimitedError) as failure:
@@ -334,6 +344,21 @@ async def test_changing_a_project_waits_for_approval_then_leaves_the_checkout_al
     assert (repository / "main.py").read_text() == "print('old')\n"
     assert not (repository / "extra.py").exists()
     assert ".env" not in worker.saw
+
+
+async def test_work_a_provider_committed_anyway_is_kept_and_untouched_branches_are_not(
+    repository: Path,
+) -> None:
+    async with workspace_service.changing(repository) as (_, untouched):
+        pass
+    async with workspace_service.changing(repository) as (directory, branch):
+        (directory / "main.py").write_text("print('new')\n")
+        identity = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+        await workspace_service._git(directory, *identity, "commit", "-qam", "unasked")
+        assert "main.py" in await workspace_service.changes(directory, repository)
+    branches = await _branches(repository)
+    assert branch in branches and untouched not in branches
+    assert directory.exists()
 
 
 async def test_the_provider_that_was_approved_is_the_one_that_works(

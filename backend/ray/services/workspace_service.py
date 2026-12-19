@@ -74,22 +74,31 @@ async def reading(repository: Path) -> AsyncIterator[Path]:
 
 @asynccontextmanager
 async def changing(repository: Path) -> AsyncIterator[tuple[Path, str]]:
-    """A checkout on a new branch. Kept if anything in it changed."""
+    """A checkout on a new branch. Kept if anything in it changed or was committed."""
     directory = _directory(repository)
     branch = f"ray/{directory.name.rsplit('-', 1)[-1]}"
-    await _git(repository, "worktree", "add", "-b", branch, str(directory), "HEAD")
+    start = await _head(repository)
+    await _git(repository, "worktree", "add", "-b", branch, str(directory), start)
     try:
         yield directory, branch
     finally:
-        if not (await _git(directory, "status", "--porcelain")).strip():
+        touched = await _git(directory, "status", "--porcelain")
+        # Providers are told not to commit. One that does anyway must not lose its work.
+        commits = await _git(directory, "log", "--oneline", f"{start}..HEAD")
+        if not touched.strip() and not commits.strip():
             await _discard(repository, directory)
             await _git(repository, "branch", "-D", branch)
 
 
-async def changes(directory: Path) -> str:
-    """A summary of what was changed, new files included."""
+async def changes(directory: Path, repository: Path) -> str:
+    """A summary of what was changed since the branch began, new files included."""
     await _git(directory, "add", "--all", "--intent-to-add")
-    return (await _git(directory, "diff", "--stat")).strip()
+    base = (await _git(directory, "merge-base", "HEAD", await _head(repository))).strip()
+    return (await _git(directory, "diff", "--stat", base)).strip()
+
+
+async def _head(repository: Path) -> str:
+    return (await _git(repository, "rev-parse", "HEAD")).strip()
 
 
 def _directory(repository: Path) -> Path:

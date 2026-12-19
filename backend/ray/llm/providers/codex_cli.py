@@ -106,6 +106,7 @@ class CodexCLIProvider(CLIProvider):
                 proc = await asyncio.create_subprocess_exec(
                     binary,
                     "app-server",
+                    env=self.process_environment(),
                     stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.DEVNULL,

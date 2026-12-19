@@ -155,6 +155,7 @@ class ClaudeCLIProvider(CLIProvider):
                     "json",
                     "--no-session-persistence",
                     cwd=cwd,
+                    env=self.process_environment(),
                     stdin=asyncio.subprocess.DEVNULL,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.DEVNULL,

@@ -124,7 +124,7 @@ async def _change(_: ToolContext, arguments: dict[str, object]) -> dict[str, obj
             "Make the change there. Do not commit, push, or touch anything outside it. "
             "Finish with a short summary of what you changed and what you could not check.",
         )
-        changed = await workspace_service.changes(directory)
+        changed = await workspace_service.changes(directory, repository)
     report: dict[str, object] = {"project": repository.name, **result, "changes": changed}
     if changed:
         report |= {"branch": branch, "folder": str(directory)}

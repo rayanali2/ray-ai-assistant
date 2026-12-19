@@ -190,6 +190,9 @@ Ray must be honest about this.
   instructions, and with tools off or read-only. Codex is the exception to both: its
   read-only sandbox can still read other files, and it always loads its global
   `AGENTS.md`, which Ray tells it to set aside (ADR-0023).
+* **Vendor programs do not receive Ray's settings or any API key from the environment.**
+  That keeps Ray's secrets out of them, and keeps them on the signed-in plan instead of
+  paid API credit.
 * **Coding work gets a separate checkout of the last commit**, so `.env` and other ignored
   files are not in it. Its branch is never merged by Ray.
 * For local-only model generation set `RAY_LLM_PROVIDER=ollama`, `RAY_ORCHESTRATION=fixed`
