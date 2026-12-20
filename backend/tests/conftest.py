@@ -5,9 +5,27 @@ from collections.abc import AsyncIterator
 TEST_TOKEN = "test-token"
 TEST_DATABASE = "ray_test"
 
+
 # This block runs before any ``ray`` import. Importing ``ray.main`` builds the app and
 # caches Settings, so setting the URL afterwards leaves the suite pointed at whatever
 # .env names, and the suite drops every table.
+def _from_env_file(key: str) -> str | None:
+    """A worktree's own .env can name its test database, so parallel checkouts never share one."""
+    path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
+    try:
+        with open(path) as env:
+            for line in env:
+                name, sep, value = line.strip().partition("=")
+                if sep and name == key:
+                    return value.strip().strip('"')
+    except OSError:
+        pass
+    return None
+
+
+os.environ.setdefault("RAY_TEST_DATABASE_URL", _from_env_file("RAY_TEST_DATABASE_URL") or "")
+if not os.environ["RAY_TEST_DATABASE_URL"]:
+    del os.environ["RAY_TEST_DATABASE_URL"]
 os.environ["RAY_DATABASE_URL"] = os.environ.get(
     "RAY_TEST_DATABASE_URL", f"postgresql+asyncpg://ray:ray@localhost:5433/{TEST_DATABASE}"
 )
@@ -151,3 +169,18 @@ async def auth_client(client: AsyncClient, user: User) -> AsyncClient:
 @pytest.fixture
 def user_id(user: User) -> uuid.UUID:
     return user.id
+
+
+@pytest.fixture(autouse=True)
+def _conversation_stays_with_the_test_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real defaults send conversation to a signed-in account. A test must never reach
+    one, so it keeps the provider it set up. Tests about the defaults read them directly."""
+    from ray.domain import work
+
+    real = work._default_routes
+    monkeypatch.setattr(
+        work,
+        "_default_routes",
+        lambda: {k: v for k, v in real().items() if k not in ("chat", "act")},
+    )
+    monkeypatch.setattr(work, "REAL_DEFAULT_ROUTES", real, raising=False)

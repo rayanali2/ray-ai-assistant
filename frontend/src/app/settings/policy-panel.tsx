@@ -12,6 +12,7 @@ type Effort = NonNullable<Route["effort"]>;
 
 const KINDS: Record<string, string> = {
   chat: "Conversation",
+  act: "Using apps on this Mac",
   plan: "Planning",
   design: "Hard design and debugging",
   code: "Implementation",
@@ -124,10 +125,11 @@ export function PolicyPanel() {
             <select
               className={FIELD}
               value={alternates[name]?.[0] ?? ""}
+              aria-label={`If ${label} runs out`}
               onChange={(event) => {
-                const next = { ...alternates, [name]: [event.target.value] };
-                if (event.target.value === "") delete next[name];
-                void save({ alternates: next });
+                const rest = (alternates[name] ?? []).filter((other) => other !== event.target.value).slice(1);
+                const next = event.target.value === "" ? [] : [event.target.value, ...rest];
+                void save({ alternates: { ...alternates, [name]: next } });
               }}
             >
               <option value="">Nobody</option>

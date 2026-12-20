@@ -5159,6 +5159,7 @@
             "propertyNames": {
               "enum": [
                 "chat",
+                "act",
                 "plan",
                 "design",
                 "code",

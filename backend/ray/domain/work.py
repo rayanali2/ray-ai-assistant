@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-Intent = Literal["chat", "plan", "design", "code", "repair", "coordinate", "research"]
+Intent = Literal["chat", "act", "plan", "design", "code", "repair", "coordinate", "research"]
 Effort = Literal["low", "medium", "high", "xhigh"]
 JobKind = Literal["project", "repair", "plan", "firstmate", "codevisor", "night"]
 JobState = Literal[
@@ -30,12 +30,15 @@ class Route(BaseModel):
 
 
 def _default_routes() -> dict[Intent, Route]:
-    # Aliases the CLIs resolve themselves, so a new model needs no change here. With no
-    # route for "chat", conversation stays with RAY_LLM_PROVIDER.
+    # Families the accounts resolve to their newest model, so a new model needs no change
+    # here. Conversation wants the quickest good answer; tool work wants a model that
+    # follows tools well; hard problems get the strongest model, thinking harder.
     return {
-        "plan": Route(provider="codex_cli", effort="medium"),
+        "chat": Route(provider="codex_cli", model="luna", effort="low"),
+        "act": Route(provider="codex_cli", model="astra", effort="low"),
+        "plan": Route(provider="codex_cli", model="astra", effort="medium"),
         "design": Route(provider="claude_cli", model="opus", effort="high"),
-        "code": Route(provider="codex_cli", effort="medium"),
+        "code": Route(provider="codex_cli", model="astra", effort="medium"),
         "repair": Route(provider="codex_cli", effort="medium"),
         "coordinate": Route(provider="claude_cli", model="sonnet", effort="medium"),
         "research": Route(provider="grok_cli", effort="medium"),
@@ -53,6 +56,8 @@ class RouteDecision(BaseModel):
     effort: str = ""
     pinned: bool = False
     """The person named it. Nobody else may do it."""
+    model_said: bool = False
+    """The person or the workspace named the model, so no other model may stand in."""
     alternates: list[str] | None = None
     workspace_id: uuid.UUID | None = None
     workspace: str = ""
@@ -96,18 +101,29 @@ class NightPolicy(BaseModel):
         return value
 
 
+DEFAULT_ALTERNATES: dict[str, list[str]] = {
+    "codex_cli": ["claude_cli", "antigravity_cli"],
+    "claude_cli": ["codex_cli", "antigravity_cli"],
+    "antigravity_cli": ["claude_cli", "codex_cli"],
+    "grok_cli": ["antigravity_cli", "codex_cli"],
+    "gemini": ["codex_cli", "claude_cli"],
+}
+"""Never a fault, only a spent allowance or a missing sign-in, moves work to these."""
+
+
 class Policy(BaseModel):
     """What the person decided about routing and allowances. Only they change it."""
 
-    routes: dict[Intent, Route] = Field(default_factory=_default_routes)
+    routes: dict[Intent, Route] = Field(default_factory=lambda: _default_routes())
     reserves: dict[str, float] = Field(
         default_factory=lambda: {"codex_cli": 20.0, "claude_cli": 15.0, "antigravity_cli": 15.0}
     )
     """Percent of the week's allowance that background work must leave alone."""
     short_reserve: float = Field(default=10, ge=0, le=90)
     """The same, for the five-hour window."""
-    alternates: dict[str, list[str]] = Field(default_factory=dict)
-    """Who may take over work when an allowance is confirmed spent. Empty: it waits."""
+    alternates: dict[str, list[str]] = Field(default_factory=lambda: dict(DEFAULT_ALTERNATES))
+    """Who may take over work when an allowance is confirmed spent or a sign-in is missing,
+    in order. An empty list for an account: its work waits."""
     night: NightPolicy = Field(default_factory=NightPolicy)
 
     @field_validator("reserves")
