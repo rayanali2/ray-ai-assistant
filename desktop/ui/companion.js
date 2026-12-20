@@ -5,15 +5,15 @@ const [dot, rail, detail, live, shape] = ["dot", "rail", "detail", "live", "shap
 const outline = document.querySelector("#silhouette path");
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 
-const RAIL = 104;
-const DETAIL = 300;
-const TAB = 40;
+const RAIL = 68;
+const DETAIL = 272;
+const TAB = 38;
 const FLARE = 14;
 /** A second click sooner than this is a double click, not a decision. */
 const DELIBERATE = 450;
 
 let view = null;
-let place = { anchor: 360, edge: "right", width: 420, height: 720, shaped: false };
+let place = { anchor: 320, edge: "right", width: 380, height: 640, shaped: false };
 let stage = "dot";
 let chosen = null;
 let confirming = null;
@@ -37,6 +37,13 @@ function h(tag, props = {}, ...children) {
   return node;
 }
 
+function svgEl(tag, attrs = {}, children = []) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+  for (const child of children) node.append(child);
+  return node;
+}
+
 const BEAM = [0.5, 6, 11.5].map((y) => ["rect", { x: 6, y, width: 4, height: 4, rx: 1.4, class: "solid" }]);
 const MARKS = {
   idle: [["circle", { cx: 8, cy: 8, r: 3, class: "solid" }]],
@@ -57,13 +64,59 @@ const MARKS = {
   close: [["path", { d: "M6 3.5l4.5 4.5L6 12.5" }]],
 };
 
-function mark(name, size = 16) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  const set = (node, values) => { for (const [key, value] of Object.entries(values)) node.setAttribute(key, value); return node; };
-  set(svg, { class: "mark", viewBox: "0 0 16 16", "aria-hidden": "true", "data-mark": name === "running" ? "working" : name });
+function mark(name, size = 15) {
+  const svg = svgEl("svg", { class: "mark", viewBox: "0 0 16 16", "aria-hidden": "true", "data-mark": name === "running" ? "working" : name });
   svg.style.width = svg.style.height = `${size}px`;
-  for (const [tag, values] of MARKS[name]) svg.append(set(document.createElementNS(svg.namespaceURI, tag), values));
+  for (const [tag, values] of MARKS[name]) svg.append(svgEl(tag, values));
   return svg;
+}
+
+/** Recognizable vendor marks shared with Ray's main screen orbit. */
+function vendorLogo(vendor) {
+  if (vendor === "claude") {
+    const rays = Array.from({ length: 14 }, (_, i) => svgEl("path", {
+      transform: `rotate(${i * 25.715 + (i % 3) * 2} 30 30)`,
+      d: i % 2 ? "M28 31 27 7Q29 2 33 5L31 31Z" : "M28 31 28 2Q29 0 32 2L32 31Z",
+    }));
+    return svgEl("svg", { class: "vendor-logo", viewBox: "0 0 60 60", fill: "currentColor", "aria-hidden": "true" }, rays);
+  }
+  if (vendor === "openai") {
+    const petals = Array.from({ length: 6 }, (_, i) => svgEl("path", {
+      transform: `rotate(${60 * i} 30 30)`,
+      d: "M30 38.78 14.8 30V16A13 13 0 0 1 38.5 8.6",
+    }));
+    return svgEl("svg", { class: "vendor-logo", viewBox: "0 0 60 60", fill: "none", stroke: "currentColor", "stroke-width": 4.2, "stroke-linejoin": "round", "aria-hidden": "true" }, petals);
+  }
+  if (vendor === "gemini") {
+    return svgEl("svg", { class: "vendor-logo", viewBox: "0 0 60 60", fill: "currentColor", "aria-hidden": "true" }, [
+      svgEl("path", { d: "M30 0Q34 26 60 30Q34 34 30 60Q26 34 0 30Q26 26 30 0" }),
+    ]);
+  }
+  if (vendor === "grok") {
+    return svgEl("svg", { class: "vendor-logo", viewBox: "0 0 60 60", fill: "none", stroke: "currentColor", "stroke-width": 5.4, "aria-hidden": "true" }, [
+      svgEl("path", { d: "M47 17A21 21 0 1 0 51 32M13 50 54 8" }),
+    ]);
+  }
+  if (vendor === "devin") {
+    return svgEl("svg", { class: "vendor-logo", viewBox: "0 0 60 60", fill: "currentColor", "aria-hidden": "true" }, [
+      svgEl("path", { d: "m19 4 11 6.4v12.8l-11 6.4-11-6.4V10.4ZM41 17l11 6.4v12.8l-11 6.4-11-6.4V23.4ZM19 30.5l11 6.4v12.8l-11 6.4-11-6.4V36.9Z" }),
+    ]);
+  }
+  if (vendor === "antigravity") {
+    return svgEl("svg", { class: "vendor-logo", viewBox: "0 0 60 60", fill: "none", stroke: "currentColor", "stroke-width": 6, "stroke-linecap": "round", "aria-hidden": "true" }, [
+      svgEl("path", { d: "M7 51C16 47 19 10 30 10S44 47 53 51M22 51c3-9 13-9 16 0" }),
+    ]);
+  }
+  if (vendor === "ollama") {
+    return svgEl("svg", { class: "vendor-logo", viewBox: "0 0 60 60", fill: "none", stroke: "currentColor", "stroke-width": 4.6, "stroke-linejoin": "round", "aria-hidden": "true" }, [
+      svgEl("path", { d: "M18 22V8q5-3 7 9h10q2-12 7-9v14q8 8 3 18 3 8-1 14H16q-4-6-1-14-5-10 3-18Z" }),
+      svgEl("path", { d: "M24 37q6 5 12 0", "stroke-linecap": "round" }),
+    ]);
+  }
+  return svgEl("svg", { class: "vendor-logo", viewBox: "0 0 60 60", fill: "none", stroke: "currentColor", "stroke-width": 4.5, "aria-hidden": "true" }, [
+    svgEl("circle", { cx: 30, cy: 30, r: 16 }),
+    svgEl("circle", { cx: 30, cy: 30, r: 5, fill: "currentColor", stroke: "none" }),
+  ]);
 }
 
 const badge = (count) => h("span", { class: "count" }, count > 9 ? "9+" : String(count));
@@ -72,39 +125,98 @@ const button = (label, key, onclick, kind = "", disabled = false) => h("button",
 // -- what is shown ----------------------------------------------------------
 
 const locked = () => view.stale;
-
-function row(key, icon, big, small, label, extra = {}) {
-  return h("button", { type: "button", class: `row ${extra.class ?? ""}`, "data-key": key, "aria-label": label, title: extra.title, disabled: extra.disabled, onclick: extra.onclick ?? ((event) => choose(key, event.detail === 0)), ...(extra.onclick ? {} : { "aria-expanded": String(chosen === key && stage === "detail"), "aria-controls": "detail" }) },
-    h("span", { class: "row-icon" }, icon), h("span", { class: "row-text" }, h("b", {}, big), h("small", {}, small)));
-}
-
-function level(item) {
-  const bar = h("span", { class: `level${item.known ? (item.left <= 15 ? " low" : "") + (item.old ? " old" : "") : " unknown"}` });
-  if (item.known) { const fill = h("i"); fill.style.height = `${item.left}%`; bar.append(fill); }
-  return bar;
-}
-
 const sentence = (name, item) => `${name}: ${item.known ? `${item.text}. ${item.reset}` : "not known"}. ${item.age}.`;
 
+function pillRow(key, cls, icon, text, label) {
+  return h("button", {
+    type: "button",
+    class: `row pill-row ${cls}`,
+    "data-key": key,
+    "aria-label": label,
+    "aria-expanded": String(chosen === key && stage === "detail"),
+    "aria-controls": "detail",
+    title: label,
+    onclick: (event) => choose(key, event.detail === 0),
+  }, icon, text !== null && h("b", {}, text));
+}
+
+function accountRow(account) {
+  const known = account.tightest !== null;
+  const low = known && account.tightest <= 15;
+  const ring = svgEl("svg", { class: "ring-svg", viewBox: "0 0 36 36", "aria-hidden": "true" }, [
+    svgEl("circle", { class: `ring-track${known ? "" : " unknown"}`, cx: 18, cy: 18, r: 16 }),
+    ...(known && account.tightest > 0
+      ? [svgEl("circle", {
+        class: `ring-arc${low ? " low" : ""}${account.tightestOld ? " old" : ""}`,
+        cx: 18,
+        cy: 18,
+        r: 16,
+        pathLength: 100,
+        "stroke-dasharray": `${Math.max(2, account.tightest)} 100`,
+      })]
+      : []),
+  ]);
+  const key = `account:${account.name}`;
+  const summary = `${account.label}. ${account.word}. ${sentence("Five hours", account.short)} ${sentence("Week", account.week)}`;
+  const tip = known ? `${account.label} — ${account.tightest}% left` : `${account.label} — allowance unknown`;
+  return h("button", {
+    type: "button",
+    class: "row account-row",
+    "data-key": key,
+    "data-secondary": account.secondary ? "true" : undefined,
+    "data-state": account.state,
+    "aria-label": summary,
+    "aria-expanded": String(chosen === key && stage === "detail"),
+    "aria-controls": "detail",
+    title: tip,
+    onclick: (event) => choose(key, event.detail === 0),
+  },
+  h("span", { class: "ring-wrap" }, ring, vendorLogo(account.vendor), account.secondary && h("span", { class: "alt-pip", "aria-hidden": "true" })),
+  h("span", { class: "account-meta" },
+    h("span", { class: "account-name" }, account.shortLabel),
+    known && h("span", { class: `account-pct${low ? " low" : ""}` }, `${account.tightest}%`)));
+}
+
 function drawRail() {
-  const rows = [];
-  if (view.signal === "offline") rows.push(row("offline", mark("offline"), "Offline", "See why", `${view.headline}. See why`));
-  if (view.needs > 0 || chosen === "needs") rows.push(row("needs", view.needs > 0 ? h("span", { class: "count" }, "!") : mark("done"), String(view.needs), view.needs === 1 ? "needs you" : "need you", `${view.needs} waiting for you`));
-  rows.push(view.active === 0 && view.failed > 0
-    ? row("work", mark("failed"), String(view.failed), "failed", `Nothing running, ${view.failed} failed in the last day`)
-    : row("work", mark(view.active > 0 ? "working" : "idle"), String(view.active), view.stale ? "earlier" : "working", `${view.active} ${view.stale ? "were working when last heard from" : "working"}`));
+  const statusPills = [];
+  if (view.signal === "offline") {
+    statusPills.push(pillRow("offline", "offline-pill", mark("offline", 13), "Off", `${view.headline}. See why`));
+  }
+  if (view.needs > 0 || chosen === "needs") {
+    statusPills.push(pillRow("needs", "needs-pill", view.needs > 0 ? badge(view.needs) : mark("done", 13), null, `${view.needs} waiting for you`));
+  }
+  // Subtle active-agent indicator only when something runs or failed (or its detail is open).
+  if (view.active > 0) {
+    statusPills.push(pillRow("work", "work-pill", mark("working", 13), String(view.active), `${view.active} ${view.stale ? "were working when last heard from" : "working"}`));
+  } else if (view.failed > 0 || chosen === "work") {
+    statusPills.push(pillRow("work", `work-pill${view.failed > 0 ? " is-failed" : ""}`, mark(view.failed > 0 ? "failed" : "idle", 13), String(view.failed), view.failed > 0 ? `Nothing running, ${view.failed} failed in the last day` : "Work"));
+  }
+
   return [
     h("div", { class: "rail-top" },
-      h("button", { type: "button", id: "more", "data-key": "more", "aria-label": "Companion options", "aria-haspopup": "menu", title: "Options", onclick: options }, mark("more")),
-      h("button", { type: "button", id: "grip", "data-key": "grip", "aria-label": "Move. Use the arrow keys", title: "Drag to move", onkeydown: moveByKey }, mark("grip")),
-      h("button", { type: "button", id: "close", "data-key": "close", "aria-label": "Collapse", title: "Collapse", onclick: () => go("dot") }, mark("close"))),
-    ...rows,
-    view.accounts.length > 0 && h("div", { class: "accounts", role: "group", "aria-label": "Accounts" }, view.accounts.map((account) =>
-      row(`account:${account.name}`, h("span", { class: "gauge" }, level(account.short), level(account.week)),
-        account.tightest === null ? "?" : `${account.tightest}%`, account.label,
-        `${account.label}. ${account.word}. ${sentence("Five hours", account.short)} ${sentence("Week", account.week)}`, { title: account.label }))),
-    row("talk", mark("talk"), "Talk", "in Ray", "Talk to Ray. This brings Ray forward and starts listening there", { class: "talk", disabled: locked(), title: "Brings Ray forward and starts listening there", onclick: () => { ray.talk(); go("dot"); } }),
-    row("open", mark("open"), "Open", view.workspace || "Ray", view.workspace ? `Open Ray, in ${view.workspace}` : "Open Ray", { class: "open", title: view.workspace ? `Ray is in ${view.workspace}` : undefined, onclick: () => { ray.open(); go("dot"); } }),
+      h("button", { type: "button", id: "more", "data-key": "more", "aria-label": "Companion options", "aria-haspopup": "menu", title: "Options", onclick: options }, mark("more", 12)),
+      h("button", { type: "button", id: "grip", "data-key": "grip", "aria-label": "Move. Use the arrow keys", title: "Drag to move", onkeydown: moveByKey }, mark("grip", 12)),
+      h("button", { type: "button", id: "close", "data-key": "close", "aria-label": "Collapse", title: "Collapse", onclick: () => go("dot") }, mark("close", 12))),
+    statusPills.length > 0 && h("div", { class: "status-stack" }, statusPills),
+    view.accounts.length > 0 && h("div", { class: "accounts", role: "group", "aria-label": "Accounts" }, view.accounts.map(accountRow)),
+    h("div", { class: "rail-dock" },
+      h("button", {
+        type: "button",
+        class: "row talk",
+        "data-key": "talk",
+        "aria-label": "Talk to Ray. This brings Ray forward and starts listening there",
+        title: "Talk to Ray",
+        disabled: locked(),
+        onclick: () => { ray.talk(); go("dot"); },
+      }, mark("talk", 17)),
+      h("button", {
+        type: "button",
+        class: "row open-btn",
+        "data-key": "open",
+        "aria-label": view.workspace ? `Open Ray, in ${view.workspace}` : "Open Ray",
+        title: view.workspace ? `Open Ray (${view.workspace})` : "Open Ray",
+        onclick: () => { ray.open(); go("dot"); },
+      }, mark("open", 13))),
   ].filter(Boolean);
 }
 
@@ -150,7 +262,7 @@ function job(item) {
   const asking = confirming?.id === item.id;
   return h("article", { class: "item" },
     h("h3", { title: item.title }, item.title),
-    h("p", { class: "facts quiet" }, mark(item.state), h("span", {}, [item.word, item.provider, item.age].filter(Boolean).join(", "))),
+    h("p", { class: "facts quiet" }, mark(item.state, 12), h("span", {}, [item.word, item.provider, item.age].filter(Boolean).join(", "))),
     item.activity && h("p", { class: "activity", title: item.activity }, item.activity),
     item.acting ? h("p", { class: "notice quiet" }, mark("queued"), DOING[item.acting])
     : asking ? confirmation(item, { title: "Cancel this job?", means: view.cancelConsequence, yes: "Cancel the job", no: "Keep it", kind: "grave", act: () => ray.job(item.id, "cancel", true) })
@@ -159,8 +271,8 @@ function job(item) {
       item.opens && button("Open", `open:${item.id}`, () => { ray.open(item.id); go("dot"); })));
 }
 
-function allowance(name, item) {
-  const bar = h("div", { class: `bar${item.known ? (item.left <= 15 ? " low" : "") + (item.old ? " old" : "") : " unknown"}`, "aria-hidden": "true" });
+function allowance(name, item, secondary = false) {
+  const bar = h("div", { class: `bar${secondary ? " secondary" : ""}${item.known ? (item.left <= 15 ? " low" : "") + (item.old ? " old" : "") : " unknown"}`, "aria-hidden": "true" });
   if (item.known) { const fill = h("i"); fill.style.width = `${item.left}%`; bar.append(fill); }
   return h("div", { class: "allowance" },
     h("div", { class: "head" }, h("span", {}, name), h("b", {}, item.text)), bar,
@@ -170,7 +282,9 @@ function allowance(name, item) {
 const TONES = { ok: "done", bad: "failed", unsure: "queued" };
 
 function drawDetail() {
-  const title = (text, side) => h("div", { class: "head" }, h("h2", { id: "detail-title" }, text), side && h("small", {}, side));
+  const title = (text, side, leadIcon = null) => h("div", { class: "head" },
+    leadIcon ? h("div", { class: "head-lead" }, leadIcon, h("h2", { id: "detail-title" }, text)) : h("h2", { id: "detail-title" }, text),
+    side && h("small", {}, side));
   const outcome = view.outcome && h("p", { class: "notice" }, mark(TONES[view.outcome.tone]), view.outcome.text);
   const old = view.stale && chosen !== "offline" && h("p", { class: "notice quiet" }, mark("offline"), [view.problem, view.heard].filter(Boolean).join(". "));
   const needing = view.jobs.filter((item) => item.state === "needs_you");
@@ -190,7 +304,10 @@ function drawDetail() {
   }
   const account = view.accounts.find((item) => `account:${item.name}` === chosen);
   if (!account) return [title("That account is gone")];
-  return [title(account.label, account.word), outcome, old, allowance("Five hours", account.short), allowance("Week", account.week),
+  const iconBadge = h("span", { class: `head-badge${account.secondary ? " secondary" : ""}`, "aria-hidden": "true" }, vendorLogo(account.vendor));
+  return [title(account.label, account.word, iconBadge), outcome, old,
+    allowance("Five hours", account.short, account.secondary),
+    allowance("Week", account.week, account.secondary),
     h("div", { class: "buttons" }, button(view.checking ? "Checking" : "Check again", "limits", () => ray.checkLimits(), "", locked() || view.checking))];
 }
 
@@ -206,7 +323,7 @@ function swap(parent, nodes) {
   parent.replaceChildren(...next.childNodes);
   light();
   if (scroller()) scroller().scrollTop = scrolled;
-  if (key && !focusKey(key) && stage !== "dot") (parent === detail ? detail : rail.querySelector(".row")).focus({ preventScroll: true });
+  if (key && !focusKey(key) && stage !== "dot") (parent === detail ? detail : rail.querySelector(".row"))?.focus({ preventScroll: true });
 }
 
 function focusKey(key) {
@@ -219,6 +336,12 @@ function say(text) { if (live.textContent !== text) live.textContent = text; }
 
 const SPOKEN = { offline: "Ray is offline", idle: "Ray is idle", working: "Ray is working", needs_you: "Ray needs you" };
 
+function dotIndicator() {
+  if (view.signal === "needs_you") return badge(view.needs);
+  if (view.signal === "idle") return h("span", { class: "pet-orb", "aria-hidden": "true" });
+  return mark(view.signal, 14);
+}
+
 function draw() {
   if (!view) return;
   body.dataset.signal = view.signal;
@@ -226,7 +349,7 @@ function draw() {
   const look = `${view.signal}:${view.needs}`;
   if (dot.dataset.look !== look) {
     dot.dataset.look = look;
-    find("dot-mark").replaceChildren(view.signal === "needs_you" ? badge(view.needs) : mark(view.signal));
+    find("dot-mark").replaceChildren(dotIndicator());
     light();
   }
   find("peek").textContent = view.headline;
@@ -255,6 +378,7 @@ function go(next, focus = false) {
 function choose(key, focus) {
   if (chosen === key && stage === "detail") { go("rail"); return; }
   const node = [...rail.querySelectorAll(".row")].find((item) => item.dataset.key === key);
+  node?.scrollIntoView({ block: "nearest" });
   confirming = null;
   chosen = key;
   detail.scrollTop = 0;
@@ -295,9 +419,9 @@ const clamp = (value, low, high) => Math.min(Math.max(value, low), Math.max(low,
 function arrange() {
   const { anchor, height } = place;
   const edgeRoom = FLARE + 4;
-  const tab = view?.signal === "needs_you" ? 26 : 18;
+  const tab = view?.signal === "needs_you" ? 26 : 22;
   const text = find("peek");
-  const wide = peeking ? Math.min(tab + text.scrollWidth + 4, 270) : tab;
+  const wide = peeking ? Math.min(tab + text.scrollWidth + 6, 250) : tab;
   dot.style.width = `${wide}px`;
   dot.style.height = `${TAB}px`;
   dot.style.top = `${anchor - TAB / 2}px`;
@@ -357,7 +481,7 @@ function step(time) {
 }
 
 function paint() {
-  const line = silhouette(place, { ...now, out: Math.max(now.out, 2) });
+  const line = silhouette(place, { ...now, out: Math.max(now.out, 2) }, { round: 16, flare: FLARE });
   outline.setAttribute("d", line);
   shape.style.clipPath = `path("${line}")`;
   touch();
@@ -365,7 +489,6 @@ function paint() {
 
 // -- the pointer ------------------------------------------------------------
 
-/** Tell the window whether the pointer is on something drawn. Elsewhere clicks pass through. */
 /** Fade the last line when there is more below it. */
 function hint() { detail.toggleAttribute("data-more", detail.scrollHeight - detail.scrollTop - detail.clientHeight > 8); }
 detail.addEventListener("scroll", hint, { passive: true });

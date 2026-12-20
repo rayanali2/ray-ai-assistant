@@ -17,9 +17,35 @@ const OLD_READING = 6 * HOUR;
 /** Longer than the slowest normal refresh, so only a real gap counts. */
 const STALE_AFTER = 150_000;
 
-const WIDTH = 420;
-const HEIGHT = 720;
+const WIDTH = 380;
+const HEIGHT = 640;
 const MARGIN = 44;
+
+function vendorOf(name) {
+  if (name === "claude_cli" || name.startsWith("claude_")) return "claude";
+  if (name === "codex_cli") return "openai";
+  if (name === "grok_cli") return "grok";
+  if (name === "devin_cli") return "devin";
+  if (name === "gemini") return "gemini";
+  if (name === "antigravity_cli") return "antigravity";
+  if (name === "ollama") return "ollama";
+  return "other";
+}
+
+/** A short tag for the compact rail so two Claude accounts read apart at a glance. */
+function shortLabelOf(name, label) {
+  if (name === "claude_cli") return "Claude";
+  if (name.startsWith("claude_")) {
+    const trimmed = label.replace(/\s*claude\s*/i, "").trim();
+    if (trimmed) return trimmed.split(/\s+/)[0].slice(0, 10);
+    const slug = name.replace(/^claude_/, "").replace(/_cli$/, "").replace(/_/g, " ").trim();
+    return slug ? slug[0].toUpperCase() + slug.slice(1, 10) : "Claude";
+  }
+  if (name === "codex_cli") return "ChatGPT";
+  if (name === "antigravity_cli" && /^antigravity$/i.test(label.trim())) return "Neon";
+  const first = label.trim().split(/\s+/)[0] || label.trim();
+  return first.slice(0, 10);
+}
 
 const CANCEL_CONSEQUENCE = "Any files it changed are kept on its branch. It cannot be started again.";
 
@@ -122,7 +148,20 @@ function viewOf({ snapshot = null, fetchedAt = null, failure = null, acting = {}
     const short = allowance(account.short, now, locale);
     const week = allowance(account.week, now, locale);
     const known = [short, week].filter((item) => item.known);
-    return { name: account.name, label: account.label, state: account.state, word: ACCOUNT_STATES[account.state], short, week, tightest: known.length ? Math.min(...known.map((item) => item.left)) : null };
+    const secondary = account.name.startsWith("claude_") && account.name !== "claude_cli";
+    return {
+      name: account.name,
+      label: account.label,
+      shortLabel: shortLabelOf(account.name, account.label),
+      vendor: vendorOf(account.name),
+      secondary,
+      state: account.state,
+      word: ACCOUNT_STATES[account.state],
+      short,
+      week,
+      tightest: known.length ? Math.min(...known.map((item) => item.left)) : null,
+      tightestOld: known.length > 0 && known.every((item) => item.old),
+    };
   });
   const waiting = [...approvals.map((item) => item.summary), ...jobs.filter((job) => job.state === "needs_you").map((job) => job.title)];
   const active = jobs.filter((job) => job.state === "running" || job.state === "queued");
@@ -253,5 +292,5 @@ function outcomeOf(message, status) {
 
 module.exports = {
   CANCEL_CONSEQUENCE, STALE_AFTER, ago, allowance, companionBounds, nudge, outcomeOf, permitted,
-  readMessage, readPayload, readPrefs, refreshDelay, resetTime, signalOf, snap, viewOf,
+  readMessage, readPayload, readPrefs, refreshDelay, resetTime, shortLabelOf, signalOf, snap, vendorOf, viewOf,
 };

@@ -25,6 +25,7 @@ const SCENES = {
   many: () => ({
     accounts: [
       account("claude_cli", "Claude", limit(38, 95, 12), limit(71, 60 * 70, 12)),
+      account("claude_waterloo_cli", "Waterloo Claude", limit(14, 180, 5), limit(42, 60 * 96, 5)),
       account("codex_cli", "ChatGPT", limit(100, 200, 3), limit(88, 60 * 30, 3)),
       account("grok_cli", "Grok", limit(20, -5, 400, { expired: true }), limit(52, 60 * 100, 60 * 9)),
       account("devin_cli", "Devin", null, limit(5, null, 60 * 30, { source: "manual" })),

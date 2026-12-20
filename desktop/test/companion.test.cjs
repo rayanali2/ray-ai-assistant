@@ -67,6 +67,23 @@ test("an allowance is a figure or plainly unknown, never zero by accident", () =
   assert.deepEqual(accounts.map((item) => item.tightest), [29, 12, null]);
 });
 
+test("two Claude accounts carry distinct short labels and vendor metadata", () => {
+  const { accounts } = view(SCENES.many());
+  const main = accounts.find((item) => item.name === "claude_cli");
+  const waterloo = accounts.find((item) => item.name === "claude_waterloo_cli");
+  assert.equal(main.vendor, "claude");
+  assert.equal(main.shortLabel, "Claude");
+  assert.equal(main.secondary, false);
+  assert.equal(waterloo.vendor, "claude");
+  assert.equal(waterloo.shortLabel, "Waterloo");
+  assert.equal(waterloo.secondary, true);
+  assert.equal(core.vendorOf("codex_cli"), "openai");
+  assert.equal(core.vendorOf("grok_cli"), "grok");
+  assert.equal(core.vendorOf("devin_cli"), "devin");
+  assert.equal(core.vendorOf("antigravity_cli"), "antigravity");
+  assert.equal(core.shortLabelOf("antigravity_cli", "Antigravity"), "Neon");
+});
+
 test("ages and reset times in words", () => {
   assert.deepEqual([0, 59_000, 61_000, 3 * 60 * MIN, 25 * 60 * MIN, 72 * 60 * MIN].map((passed) => core.ago(NOW - passed, NOW)), ["just now", "just now", "1 min ago", "3 h ago", "1 day ago", "3 days ago"]);
   assert.equal(core.ago(null, NOW), "at an unknown time");
