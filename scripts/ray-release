@@ -145,15 +145,29 @@ def back_up(folder: Path) -> Path:
 
 
 def restore(dump: Path) -> None:
+    """Put the backup back beside the present database, then swap the two. Nothing is
+    deleted, and a restore that fails has changed nothing."""
     container, name = database()
+    fresh, kept = f"{name}_restored", f"{name}_until_{datetime.now():%Y%m%d_%H%M%S}"
+
+    def admin(command: str) -> None:
+        run("docker", "exec", container, "psql", "-U", "ray", "-d", "postgres",
+            "-v", "ON_ERROR_STOP=1", "-qc", command)
+
+    admin(f'drop database if exists "{fresh}"')
+    admin(f'create database "{fresh}"')
     with dump.open("rb") as source:
         done = subprocess.run(
-            ["docker", "exec", "-i", container, "pg_restore", "-U", "ray", "-d", name,
-             "--clean", "--if-exists", "--single-transaction"],
+            ["docker", "exec", "-i", container, "pg_restore", "-U", "ray", "-d", fresh,
+             "--single-transaction"],
             stdin=source, capture_output=True, check=False,
         )  # fmt: skip
     if done.returncode:
         raise Failed(f"The backup did not go back in: {done.stderr.decode(errors='replace')[:300]}")
+    admin(f"select pg_terminate_backend(pid) from pg_stat_activity where datname = '{name}'")
+    admin(f'alter database "{name}" rename to "{kept}"')
+    admin(f'alter database "{fresh}" rename to "{name}"')
+    say(f"The newer database is kept as {kept}")
 
 
 # -- the service --------------------------------------------------------------
@@ -177,10 +191,22 @@ def ask(path: str, *, web: bool = False, method: str = "GET", timeout: float = 2
         return body.decode(errors="replace")
 
 
+def answers(path: str, *, web: bool) -> None:
+    """The window is slower to come up than the rest, so it gets a minute."""
+    for attempt in range(30):
+        try:
+            ask(path, web=web, timeout=90)
+            return
+        except (OSError, ValueError) as exc:
+            if attempt == 29 or not web:
+                raise Failed(f"This version is not healthy: {path} gave {exc}.") from exc
+        time.sleep(2)
+
+
 def healthy(before: dict[str, int]) -> None:
     """Raise unless Ray answers, its window loads, and the existing data is still there."""
     problem = "it did not answer"
-    for _ in range(60):
+    for _ in range(45):
         try:
             report = ask("/health", timeout=5)
             if isinstance(report, dict) and report.get("database") == "connected":
@@ -190,15 +216,12 @@ def healthy(before: dict[str, int]) -> None:
             pass
         time.sleep(1)
     else:
-        raise Failed(f"The new version is not healthy: {problem}.")
+        raise Failed(f"This version is not healthy: {problem}.")
     for path, web in (("/chat/history", False), ("/approvals", False), ("/", True)):
-        try:
-            ask(path, web=web, timeout=90)
-        except (OSError, ValueError) as exc:
-            raise Failed(f"The new version is not healthy: {path} gave {exc}.") from exc
+        answers(path, web=web)
     lost = [table for table, count in counts().items() if count < before.get(table, 0)]
     if lost:
-        raise Failed(f"The new version is missing data from: {', '.join(lost)}.")
+        raise Failed(f"This version is missing data from: {', '.join(lost)}.")
 
 
 def drain() -> None:
