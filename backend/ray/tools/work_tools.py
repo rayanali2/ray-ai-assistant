@@ -142,10 +142,32 @@ async def _save_plan(ctx: ToolContext, arguments: Args) -> Args:
     )
 
 
+async def _show_plan(ctx: ToolContext, arguments: Args) -> Args:
+    return await plans.show(ctx.session, ctx.user_id, _text(arguments, "plan"))
+
+
+async def _approve_plan(ctx: ToolContext, arguments: Args) -> Args:
+    return await plans.approve(ctx.session, ctx.user_id, _text(arguments, "plan"))
+
+
+async def _revise_plan(ctx: ToolContext, arguments: Args) -> Args:
+    saved = await plans.show(ctx.session, ctx.user_id, _text(arguments, "plan"))
+    key = _text(arguments, "task", need=True).casefold()
+    tasks = saved["tasks"]
+    found = [t for t in tasks if key == t["key"]] or [
+        t for t in tasks if key in t["title"].casefold()
+    ]
+    if len(found) != 1:
+        raise ServiceError("Use plans.show and give one task key from that plan.")
+    changes = {k: arguments[k] for k in ("due", "title", "priority") if k in arguments}
+    if not changes:
+        raise ServiceError("Give a new due date, title or priority.")
+    found[0].update(changes)
+    return await _save_plan(ctx, {**saved, "replaces": saved["plan"]})
+
+
 async def _prepare_plan(ctx: ToolContext, arguments: Args) -> Args:
-    job = await job_service.find(ctx.session, ctx.user_id, _text(arguments, "plan"))
-    if job.kind != "plan":
-        raise ServiceError("That is a job, not a plan.")
+    job = await job_service.find_plan(ctx.session, ctx.user_id, _text(arguments, "plan"))
     if job.contract.get("started"):
         raise ServiceError("That plan has already been started.")
     return {
@@ -466,6 +488,7 @@ _TASK = _schema(
         "request. worker: one contained change by one coding provider.",
         enum=["you", "firstmate", "worker"],
     ),
+    priority=_about("Normal unless specified.", enum=["high", "normal", "low"]),
     due=_about(
         "The date and time it must be done by, in ISO form, whenever the user gave one, "
         "as in 'by Friday'. 23:59 when only a day was said."
@@ -475,6 +498,8 @@ _TASK = _schema(
     depends_on={**_LIST, "description": "Keys of the tasks that must be done first."},
     acceptance={**_LIST, "description": "What must be true when it is done."},
 )
+
+_PLAN = _about("Plan id or title. Omit for the latest plan.")
 
 WORK_TOOLS: tuple[Tool, ...] = (
     Tool(
@@ -554,10 +579,35 @@ WORK_TOOLS: tuple[Tool, ...] = (
         handler=_save_plan,
     ),
     Tool(
+        name="plans.show",
+        description="Show a plan, its current status, tasks and deadlines.",
+        parameters=_schema(plan=_PLAN),
+        handler=_show_plan,
+    ),
+    Tool(
+        name="plans.revise",
+        description="Change one task on an unstarted plan. Other tasks and fields stay intact.",
+        parameters=_schema(
+            "task",
+            plan=_PLAN,
+            task=_about("Task key or part of its title."),
+            title=_STRING,
+            due=_about("ISO date or time. Empty clears it."),
+            priority=_about("", enum=["high", "normal", "low"]),
+        ),
+        handler=_revise_plan,
+    ),
+    Tool(
+        name="plans.approve",
+        description="Mark a plan approved when explicitly asked. Starts nothing.",
+        parameters=_schema(plan=_PLAN),
+        handler=_approve_plan,
+    ),
+    Tool(
         name="plans.start",
         description="Carry out a saved plan, once the user wants it done rather than "
         "discussed. Asks the user first.",
-        parameters=_schema(plan=_about("An id, or words from its title.")),
+        parameters=_schema(plan=_PLAN),
         handler=_start_plan,
         prepare=_prepare_plan,
         side_effect=True,

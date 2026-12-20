@@ -100,6 +100,42 @@ async def find(
     raise ServiceError("More than one job matches: " + "; ".join(j.title for j in chosen[:5]) + ".")
 
 
+async def plan_jobs(session: AsyncSession, user_id: uuid.UUID) -> Sequence[Job]:
+    """Include old plans even when the recent jobs list has filled up."""
+    stmt = (
+        select(Job)
+        .where(Job.user_id == user_id, Job.kind == "plan")
+        .order_by(Job.created_at.desc(), Job.id.desc())
+    )
+    return (await session.scalars(stmt)).all()
+
+
+async def find_plan(session: AsyncSession, user_id: uuid.UUID, words: str = "") -> Job:
+    wanted = words.strip().casefold()
+    try:
+        plan_id = uuid.UUID(wanted)
+    except ValueError:
+        jobs = await plan_jobs(session, user_id)
+        if wanted in ("", "latest", "it", "my plan", "the plan", "latest plan"):
+            if jobs:
+                return jobs[0]
+            raise ServiceError("You have no plans yet.") from None
+        matches = [
+            j
+            for j in jobs
+            if (len(wanted) >= 6 and str(j.id).startswith(wanted)) or wanted in j.title.casefold()
+        ]
+        if len(matches) == 1:
+            return matches[0]
+        if matches:
+            raise ServiceError("Several plans match. Use the plan id.") from None
+    else:
+        job = await get(session, plan_id, user_id)
+        if job.kind == "plan":
+            return job
+    raise ServiceError("I couldn't find that plan. Check its title or id.")
+
+
 async def recent(
     session: AsyncSession, user_id: uuid.UUID, *, limit: int = 30, unfinished: bool = False
 ) -> Sequence[Job]:

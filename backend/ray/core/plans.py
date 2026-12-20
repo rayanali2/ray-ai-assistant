@@ -6,7 +6,7 @@ once, with the tasks listed. From then on each task begins when those before it 
 
 import re
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -18,10 +18,11 @@ from ray.core import routing
 from ray.core.addressing import Address
 from ray.core.jobs import JobRunner, Outcome, Work
 from ray.db.session import get_sessionmaker
+from ray.domain.enums import TaskPriority, TaskStatus
 from ray.domain.work import Intent, RouteDecision
 from ray.llm.catalog import BY_NAME, resolve
 from ray.llm.registry import get_registry
-from ray.schemas import TaskCreate
+from ray.schemas import JobRead, TaskCreate
 from ray.services import (
     job_service,
     policy_service,
@@ -36,12 +37,91 @@ AT_ONCE = 2
 """How many of a plan's tasks may work at the same time."""
 
 
+def _slug(value: str) -> str:
+    return re.sub("[^a-z0-9]+", "-", value.casefold()).strip("-")[:31].rstrip("-")
+
+
+def _list(value: Any) -> Any:
+    return [value.strip()] if isinstance(value, str) and value.strip() else value or []
+
+
+def _normalize(data: dict[str, Any]) -> dict[str, Any]:
+    data = {k: v for k, v in data.items() if v is not None}
+    for field in ("goals", "constraints", "decisions", "questions"):
+        data[field] = _list(data.get(field))
+    raw = data.get("tasks")
+    if not isinstance(raw, list):
+        raw = [raw] if raw else []
+    tasks: list[dict[str, Any]] = []
+    aliases: dict[str, set[str]] = {}
+    used: set[str] = set()
+    for i, item in enumerate(raw, 1):
+        if isinstance(item, str):
+            item = {"title": item}
+        if not isinstance(item, dict):
+            raise ServiceError(f"Give task {i} a title.")
+        task = {
+            k: v.strip() if isinstance(v, str) else v
+            for k, v in item.items()
+            if v is not None and v != ""
+        }
+        name = str(task.get("key") or task.get("title") or i)
+        base = _slug(name) or f"task-{i}"
+        key = base
+        suffix = 1
+        while key in used:
+            suffix += 1
+            ending = f"-{suffix}"
+            key = base[: 31 - len(ending)] + ending
+        used.add(key)
+        for alias in (name, str(task.get("title") or ""), base):
+            if alias:
+                aliases.setdefault(alias.casefold(), set()).add(key)
+        task["key"] = key
+        priority = str(task.get("priority") or "normal").lower()
+        task["priority"] = {"medium": "normal", "urgent": "high"}.get(priority, priority)
+        owner = str(task.get("owner") or "you").lower()
+        task["owner"] = {"me": "you", "user": "you", "self": "you"}.get(owner, owner)
+        task["acceptance"] = _list(task.get("acceptance"))
+        tasks.append(task)
+
+    for task in tasks:
+        deps = task.get("depends_on", task.get("dependencies"))
+        if isinstance(deps, str):
+            deps = deps.split(",")
+        if deps and not isinstance(deps, list):
+            raise ServiceError("Give depends_on as a list of task keys.")
+        resolved: list[str] = []
+        for dep in deps or []:
+            ref = str(dep).strip().casefold()
+            if not ref:
+                continue
+            matches = aliases.get(ref) or aliases.get(_slug(ref)) or {ref}
+            if len(matches) != 1:
+                raise ServiceError(f"Several tasks match {ref!r}. Give them distinct keys.")
+            resolved.extend(matches)
+        task["depends_on"] = list(dict.fromkeys(resolved))
+    return {**data, "tasks": tasks}
+
+
+def deadline(value: str) -> str:
+    """A day without a time means the end of that day in the user's time zone."""
+    day = value.strip().lower()
+    days = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    if day in (*days, "today", "tomorrow", "tonight"):
+        today = datetime.now(ZoneInfo(get_settings().user_timezone)).date()
+        offset = (days.index(day) - today.weekday()) % 7 if day in days else int(day == "tomorrow")
+        value = (today + timedelta(days=offset)).isoformat()
+    return value + "T23:59" if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value) else value
+
+
 class PlanTask(BaseModel):
     key: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,30}$")
     title: str = Field(min_length=3, max_length=160)
     detail: str = Field(default="", max_length=4_000)
     owner: Literal["you", "firstmate", "worker"] = "you"
     due: datetime | None = None
+    priority: Literal["high", "normal", "low"] = "normal"
     project: str = ""
     provider: str = ""
     depends_on: list[str] = Field(default_factory=list)
@@ -50,7 +130,7 @@ class PlanTask(BaseModel):
     @field_validator("due", mode="before")
     @classmethod
     def _unsaid(cls, value: object) -> object:
-        return value or None
+        return deadline(value) if isinstance(value, str) and value else value or None
 
     @field_validator("due")
     @classmethod
@@ -105,10 +185,14 @@ def lost_date(plan: Plan, request: str) -> str:
 
 def parse(arguments: dict[str, object]) -> Plan:
     try:
-        plan = Plan.model_validate({k: v for k, v in arguments.items() if v is not None})
+        plan = Plan.model_validate(_normalize(arguments))
     except ValidationError as exc:
         first = exc.errors()[0]
         where = ".".join(str(part) for part in first["loc"])
+        if where.endswith(".due"):
+            raise ServiceError(
+                f"{where}: use an ISO date like 2026-12-22 or leave it empty."
+            ) from exc
         raise ServiceError(f"{where}: {first['msg']}" if where else first["msg"]) from exc
     for task in plan.tasks:
         if task.provider:
@@ -121,6 +205,61 @@ def parse(arguments: dict[str, object]) -> Plan:
         if task.owner == "firstmate" and not task.project:
             raise ServiceError(f"{task.key}: say which project it is in.")
     return plan
+
+
+class PlanRead(Plan):
+    plan: uuid.UUID
+    version: int
+    status: Literal["draft", "approved", "started", "done"]
+    link: str
+
+
+def read(job: JobRead, done: set[str]) -> PlanRead:
+    contract = job.contract
+    status: Literal["draft", "approved", "started", "done"] = (
+        "approved" if contract.get("approved") else "draft"
+    )
+    started = contract.get("started")
+    if isinstance(started, dict) or "making" in contract:
+        status = "started"
+        # The runner finishes when it hands personal tasks to the task list.
+        if job.state == "done" and isinstance(started, dict):
+            mine = {ref[5:] for ref in started.values() if ref.startswith("task:")}
+            if mine <= done:
+                status = "done"
+    return PlanRead.model_validate(
+        {
+            **contract,
+            "plan": job.id,
+            "status": status,
+            "version": contract.get("version", 1),
+            "link": f"/planner?plan={job.id}",
+        }
+    )
+
+
+async def completed(session: AsyncSession, user_id: uuid.UUID) -> set[str]:
+    tasks = await task_service.list_tasks(session, user_id, status=TaskStatus.DONE)
+    return {str(task.id) for task in tasks}
+
+
+async def show(session: AsyncSession, user_id: uuid.UUID, ref: str = "") -> dict[str, Any]:
+    job = await job_service.find_plan(session, user_id, ref)
+    done = await completed(session, user_id) if job.state == "done" else set()
+    return read(job_service.to_read(job), done).model_dump(mode="json")
+
+
+async def approve(session: AsyncSession, user_id: uuid.UUID, ref: str = "") -> dict[str, Any]:
+    job = await job_service.find_plan(session, user_id, ref)
+    if job.contract.get("started") or "making" in job.contract:
+        raise ServiceError("This plan has already started.")
+    await job_service.note(
+        session,
+        job.id,
+        contract={**job.contract, "approved": True},
+        activity="Approved, waiting to start",
+    )
+    return await show(session, user_id, str(job.id))
 
 
 async def save(
@@ -136,7 +275,7 @@ async def save(
     """Keep a plan, or a new version of one that has not begun."""
     data = plan.model_dump(mode="json")
     if replaces:
-        job = await job_service.find(session, user_id, replaces)
+        job = await job_service.find_plan(session, user_id, replaces)
         if job.kind != "plan" or job.contract.get("started") or "making" in job.contract:
             raise ServiceError("Only a plan that has not been started can be revised.")
         version = int(job.contract.get("version", 1)) + 1
@@ -151,7 +290,7 @@ async def save(
         )
     else:
         version = 1
-        job, _ = await job_service.create(
+        job, created = await job_service.create(
             session,
             user_id,
             kind="plan",
@@ -162,8 +301,11 @@ async def save(
             conversation_id=conversation_id,
             workspace_id=workspace_id,
         )
-        await job_service.settle(session, job.id, "needs_you", activity="Waiting for you")
-    return {"plan": str(job.id), "title": plan.title, "version": version, "tasks": data["tasks"]}
+        if created:
+            await job_service.settle(session, job.id, "needs_you", activity="Waiting for you")
+        elif Plan.model_validate(job.contract) != plan:
+            raise ServiceError(f"That plan already exists. Use replaces={job.id} to change it.")
+    return await show(session, user_id, str(job.id))
 
 
 async def route_for(
@@ -224,7 +366,12 @@ async def start(session: AsyncSession, user_id: uuid.UUID, plan_id: uuid.UUID) -
             created = await task_service.create_task(
                 session,
                 user_id,
-                TaskCreate(title=task.title, description=task.detail, deadline=task.due),
+                TaskCreate(
+                    title=task.title,
+                    description=task.detail,
+                    deadline=task.due,
+                    priority=TaskPriority("medium" if task.priority == "normal" else task.priority),
+                ),
             )
             made[task.key] = f"task:{created.id}"
             await keep()
