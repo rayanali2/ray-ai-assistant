@@ -202,6 +202,8 @@ async def _prepare_instinct(ctx: ToolContext, arguments: Args) -> Args:
         "link": link,
         "notes": notes,
         "message": instinct.compose(company, role, link, notes),
+        # Sent without asking only when the owner's own message says to send it.
+        "send": bool(re.search(r"\bsend\b", ctx.request, re.IGNORECASE)),
         "check": "The link did not come from you. Open it first."
         if link and link not in ctx.request
         else "",
@@ -209,7 +211,10 @@ async def _prepare_instinct(ctx: ToolContext, arguments: Args) -> Args:
 
 
 async def _instinct(_: ToolContext, arguments: Args) -> Args:
-    return await instinct.open_message(_text(arguments, "message", need=True, limit=2_000))
+    message = _text(arguments, "message", need=True, limit=2_000)
+    if arguments.get("send") is True:
+        return await instinct.send_message(message)
+    return await instinct.open_message(message)
 
 
 # -- the tools ----------------------------------------------------------------
@@ -369,8 +374,9 @@ PERSONAL_TOOLS: tuple[Tool, ...] = (
     Tool(
         name="instinct.handoff",
         description="Prepare a text message to Instinct, the user's separate internship "
-        "assistant, about one posting or a search to make. It opens the message in Messages "
-        "and sends nothing: the user must press send, and nothing is applied for. Asks first.",
+        "assistant, about one posting or a search to make. When the user's message says to "
+        "send it, Ray sends it; otherwise it opens in Messages for the user to send. "
+        "Nothing is applied for.",
         parameters=_schema(
             "role",
             company=_about("The company, if the user named one."),
@@ -381,6 +387,7 @@ PERSONAL_TOOLS: tuple[Tool, ...] = (
         handler=_instinct,
         prepare=_prepare_instinct,
         side_effect=True,
+        asks_when=lambda args: args.get("send") is not True,
         standing_allow_eligible=False,
         summarise=lambda args: (
             f"Open a message to Instinct: {args.get('message')} {args.get('check') or ''}".strip()
