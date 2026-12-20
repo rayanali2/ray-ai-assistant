@@ -46,6 +46,8 @@ _PERSONAL = (
     "email.read",
     "email.draft",
     "mac.apps",
+    "mac.installed",
+    "mac.calculate",
     "mac.look",
     "mac.act",
     "browser.read",
