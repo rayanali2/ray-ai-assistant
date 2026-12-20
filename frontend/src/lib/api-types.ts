@@ -1083,6 +1083,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/voice/voices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Voices
+         * @description The voices the owner can pick from in Settings.
+         */
+        get: operations["list_voices_voice_voices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/voice/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Voice
+         * @description A few seconds of the chosen voice as one WAV file.
+         */
+        post: operations["preview_voice_voice_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1854,6 +1894,11 @@ export interface components {
             };
             night?: components["schemas"]["NightPolicy"];
         };
+        /** PreviewRequest */
+        PreviewRequest: {
+            /** Voice */
+            voice: string;
+        };
         /** ProjectCreate */
         ProjectCreate: {
             /** Name */
@@ -2288,6 +2333,17 @@ export interface components {
              * @default
              */
             local_detail: string;
+        };
+        /** VoiceOption */
+        VoiceOption: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Description */
+            description: string;
+            /** Ready */
+            ready: boolean;
         };
         /** WorkflowCreate */
         WorkflowCreate: {
@@ -4605,6 +4661,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Policy"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_voices_voice_voices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceOption"][];
+                };
+            };
+        };
+    };
+    preview_voice_voice_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

@@ -3283,6 +3283,82 @@
           }
         ]
       }
+    },
+    "/voice/voices": {
+      "get": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "List Voices",
+        "description": "The voices the owner can pick from in Settings.",
+        "operationId": "list_voices_voice_voices_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/VoiceOption"
+                  },
+                  "type": "array",
+                  "title": "Response List Voices Voice Voices Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/voice/preview": {
+      "post": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Preview Voice",
+        "description": "A few seconds of the chosen voice as one WAV file.",
+        "operationId": "preview_voice_voice_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -5203,6 +5279,19 @@
         "title": "Policy",
         "description": "What the person decided about routing and allowances. Only they change it."
       },
+      "PreviewRequest": {
+        "properties": {
+          "voice": {
+            "type": "string",
+            "title": "Voice"
+          }
+        },
+        "type": "object",
+        "required": [
+          "voice"
+        ],
+        "title": "PreviewRequest"
+      },
       "ProjectCreate": {
         "properties": {
           "name": {
@@ -6334,6 +6423,34 @@
         ],
         "title": "VoiceCapabilities",
         "description": "What the client may offer right now.\n\nThe frontend renders its voice controls from this rather than hardcoding a\nphase, so upgrading the backend from browser to local speech needs no frontend\nchange (ADR-0009)."
+      },
+      "VoiceOption": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "ready": {
+            "type": "boolean",
+            "title": "Ready"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "description",
+          "ready"
+        ],
+        "title": "VoiceOption"
       },
       "WorkflowCreate": {
         "properties": {
