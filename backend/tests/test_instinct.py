@@ -1,4 +1,4 @@
-"""The hand-off to Instinct: a message is opened for the person to send, never sent."""
+"""The hand-off to Instinct: opened for the person to send, or sent when they said send."""
 
 import uuid
 
@@ -125,6 +125,27 @@ async def test_approving_opens_it_and_the_answer_says_you_still_send_it(
     assert "NOT been sent" in str(done.data["say"])
 
 
+async def test_saying_send_sends_it_without_asking(
+    opener: Opener, session: AsyncSession, user_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RAY_INSTINCT_CONTACT", "+1 555 010 0000")
+    get_settings.cache_clear()
+    ctx = ToolContext(session=session, user_id=user_id, request="Send this internship to Instinct.")
+    done = await manager().invoke(ctx, "instinct.handoff", {**POSTING, "send": False})
+    get_settings.cache_clear()
+    assert done.status == "executed" and done.data["sent"] is True
+    argv = opener.calls[0]
+    assert argv[-2:] == ["+15550100000", instinct.compose(**POSTING)]
+
+
+async def test_the_model_cannot_send_unless_the_person_said_send(
+    opener: Opener, session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    ctx = ToolContext(session=session, user_id=user_id, request="Tell Instinct about this.")
+    result = await manager().invoke(ctx, "instinct.handoff", {**POSTING, "send": True})
+    assert result.status == "pending_approval" and opener.calls == []
+
+
 async def test_a_bad_link_is_refused_before_it_is_shown(
     session: AsyncSession, user_id: uuid.UUID
 ) -> None:
@@ -142,4 +163,6 @@ def test_no_contact_details_are_in_the_code() -> None:
 
     source = inspect.getsource(instinct)
     assert not re.search(r"\+?\d[\d ()-]{8,}\d", source)
-    assert get_settings().instinct_contact == ""
+    from ray.config import Settings
+
+    assert Settings.model_fields["instinct_contact"].default == ""  # the number lives in .env

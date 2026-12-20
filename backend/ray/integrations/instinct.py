@@ -1,7 +1,8 @@
 """Preparing a text message to Instinct, the owner's separate internship assistant.
 
-Instinct is reached by text message and has no API. This only opens a message in Messages
-with the words already in it. It never sends one, and it cannot apply to anything.
+Instinct is reached by text message and has no API. Ray either opens the message in Messages
+for the owner to send, or, when the owner's own words said to send it, sends it through
+Messages. It cannot apply to anything.
 """
 
 import re
@@ -33,6 +34,32 @@ def compose(company: str, role: str, link: str, notes: str) -> str:
 def address(body: str, contact: str = "") -> str:
     number = re.sub(r"[^\d+]", "", contact)
     return f"sms:{number}?body={quote(body, safe='')}"
+
+
+_SEND = """on run argv
+  set n to item 1 of argv
+  set b to item 2 of argv
+  tell application "Messages"
+    try
+      send b to chat id ("any;-;" & n)
+    on error
+      send b to participant n of (1st account whose enabled is true)
+    end try
+  end tell
+end run"""
+
+
+async def send_message(body: str) -> dict[str, object]:
+    """Send the text to Instinct through Messages, as the owner asked."""
+    number = re.sub(r"[^\d+]", "", get_settings().instinct_contact)
+    tool = command.find("osascript")
+    if not number or tool is None:
+        return await open_message(body)
+    done = await command.run([tool, "-e", _SEND, number, body], seconds=20)
+    if done.code != 0:
+        raise ServiceError(f"Messages did not send it: {done.err.strip()[:200]}")
+    say = "I sent this to Instinct in Messages. Nothing has been applied for."
+    return {"sent": True, "opened": False, "message": body, "say": say}
 
 
 async def open_message(body: str) -> dict[str, object]:
