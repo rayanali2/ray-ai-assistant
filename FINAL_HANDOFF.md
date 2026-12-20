@@ -1,8 +1,8 @@
 # Handoff: Ray ecosystem, 2026-12-20
 
 **Ray on this Mac runs this version**, with its existing messages, tasks and memories, and
-Ray.app 0.3.0 is installed. Pull request:
-[#31](https://github.com/rayanali2/ray-ai-assistant/pull/31).
+Ray.app 0.3.0 is installed. Merged to `main` as `dd725c8` in
+[#31](https://github.com/rayanali2/ray-ai-assistant/pull/31), with CI passing.
 
 ## Use it now
 
@@ -74,9 +74,11 @@ Say or type any of these to Ray.
 
     cd ~/ray-ai-assistant && python3 .ray/recover rollback
 
-That returns to the version before the latest activation and works even if Ray will not open.
-Backups from before today's change, including the old Ray.app, are in
-`~/.local/share/ray/manual-backup-20261220/`.
+That goes back **one activation** and works even if Ray will not open. The last activation only
+added the stand-in setting, so this keeps everything else. Yesterday's Ray was `fc12daf`. Going
+all the way back also needs the older database: the backup is in
+`~/.local/share/ray/manual-backup-20261220/` (`ray.dump`, `env.backup` and the old Ray.app).
+Anything added since would be lost, so ask an agent to do it.
 
 ## Next phase, not started
 
