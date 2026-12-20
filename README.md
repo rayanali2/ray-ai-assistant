@@ -102,7 +102,7 @@ Install the official program for each account you want and sign in once. Ray fin
 | Ollama | [ollama.com](https://ollama.com) | None | None | Runs on this computer |
 
 An account reads **Connected** only after a real request to it has succeeded. Before that
-it says "Signed in, not tested yet". Open **Usage** and press **Test** to check one.
+it says "Signed in, not tested yet". Click its symbol beside the brain and press **Test** to check one.
 
 A subscription is not API credit. Ray uses each vendor's own program, never reads its
 stored credentials, and does not get around its limits.
@@ -280,7 +280,7 @@ Run these from the checkout containing `scripts/ray`:
   `xattr` command above. Signing/notarization are not implemented.
 * Install/start fails: complete Docker/Command Line Tools setup, then Retry; use
   tray **Run doctor** / **Open logs folder**. Do not paste keys into logs or tickets.
-* No answer: open **Usage** and press **Test** on the account. It makes one real request
+* No answer: click the account's symbol and press **Test**. It makes one real request
   and shows the reason if that fails.
 * Local voice cannot decode a browser recording: install ffmpeg on the service PATH,
   install optional voice models/dependencies, then restart. See local voice below.
