@@ -408,6 +408,11 @@ async def test_a_mac_without_the_permission_is_told_which_one(
     fake = Peekaboo()
     fake.failure = command.Output(1, "", "Accessibility permission is required")
     monkeypatch.setattr(command, "run", fake)
+
+    async def found(_: Mac, name: str = "") -> list[dict[str, str]]:
+        return [{"name": "Calculator", "path": "/System/Applications/Calculator.app"}]
+
+    monkeypatch.setattr(Mac, "installed", found)  # CI machines have no Calculator
     with pytest.raises(ServiceError, match="Accessibility permission"):
         await Mac("peekaboo").calculate("1+1")
 
