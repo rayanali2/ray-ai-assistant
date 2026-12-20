@@ -1,66 +1,86 @@
 # Handoff: Ray ecosystem, 2026-12-20
 
-Branch `claude/ecosystem`, from `main` at `fc12daf`. Not merged, and **the Ray you use is
-unchanged**. Stopped early because the allowance was nearly spent, so this is partly done.
+**Ray on this Mac runs this version**, with its existing messages, tasks and memories, and
+Ray.app 0.3.0 is installed. Pull request:
+[#31](https://github.com/rayanali2/ray-ai-assistant/pull/31).
 
-## What works, and how it was checked
+## Use it now
 
-599 backend, 84 frontend and 23 desktop tests pass, with lint, types and the frontend build.
+Say or type any of these to Ray.
+
+| You want | Say |
+|---|---|
+| Empty your head | "Here is everything on my mind…" You get one plan and approve it once. Dates you give are kept |
+| See the week | **Planner** in the "…" menu, where you can also type or speak a brain dump |
+| A particular account | "Ask Waterloo Claude…", "Ask ChatGPT…", "Ask Neon…" |
+| Code changed | "Have Codex fix … in ray-ai-assistant". It ends on its own branch |
+| Ray changed | "Fix your own …", and once its checks pass, "activate it" |
+| Mail | "Any email from …?", "Draft a reply saying …". It can only save drafts |
+| Your notes | "What do my notes say about GMI?" The answer names the note |
+| Background work | "What is running?", or the small companion window |
+| Work before the Claude week resets | "Add this to the unattended backlog: …" |
+
+## What was checked
 
 | Part | Evidence |
 |---|---|
-| Routing by intent, named provider, model, effort and workspace. A fault is shown. Only a spent allowance or a missing sign-in moves work, and only to an approved alternate | Tests with stand-in providers. Model lists were read from the real CLIs |
-| Background jobs that survive restarts, each on its own branch, with checks and a secret scan | Tests, real `sandbox-exec` |
-| Plans: saved without starting, revised as versions, started by one approval | Tests |
-| FirstMate hand-off: one note per job, followed after a restart, cancel stops only its own tasks | Tests with stand-in scripts. Submit and read ran against real FirstMate in a lab home |
-| Codevisor bridge | Status and agent list ran against a real throwaway server. Starting an agent did not |
-| Release, rollback and recovery (`scripts/ray-release`) | Drill on a separate copy: good change, undo, a version that will not start, and one that deletes data. All recovered |
-| SleepyToken, hardened. Off by default, Claude only | Real 24-second run in a throwaway project. See `docs/sleepytoken.md` |
-| Desktop companion | 19 end-to-end steps in real Electron against a stand-in backend |
-| Tool and skill inventory, workspaces, background work on Workflows, "Who does what" in Settings | Tests and build. Not looked at in a browser |
+| Tests | 782 backend, 93 web and 23 desktop tests, 19 companion window checks, lint, types and build |
+| This Mac | Upgraded from the old `main` with a backup first. Same counts after: 37 messages, 3 tasks, 3 memories. Claude, Waterloo Claude and ChatGPT answered, as did notes and Gmail. Speech was transcribed correctly |
+| Going back | Approved rollback inside a separate copy was healthy. A release killed at four points recovered each time |
+| Self-repair | On the copy: Ray's request, Codex's fix on a branch, 9 checks, approved activation, approved rollback |
+| Voice brain dump | Computer speech in, one saved plan with every item, nothing started |
+| Codevisor 0.1.117 | Installed in Applications. An agent started from Ray fixed a test project on its own branch |
+| Gmail | Search and read work, and one draft was really saved |
+| SleepyToken | Its safety tests pass. A real 25-second run finished on its own branch, with no refused hosts. On a decoy folder, Claude's file tools were refused directly, by search and through a link |
+| Independent review | Grok and Devin reviewed the code. Their findings were fixed except one, below |
 
-## Not done
+## Settings now in force
 
-1. No live end-to-end run: no microphone brain dump, and no real provider answered through the new routing.
-2. FirstMate with two real workers on separate worktrees.
-3. `ray.repair` with a real coding provider. The tool is written but has never been run. The release step it ends in was tested separately.
-4. Killing a release halfway. The drill's kill came too late both times, so this is **untested**.
-5. Switching from the old `main` to this branch. Both drill versions were already on this branch.
-6. Email, native Mac control and browser actions, the Instinct hand-off, and a cited note lookup on the real vault.
-7. The independent review by other models, and the separate planner.
-8. Companion over full-screen apps, click-away, and its new "Open" button for a job.
+- Unattended work is **on** for the main Claude account only: in the last 6 hours before its
+  weekly reset, when you are away, keeping back 20% of the week at first and easing to 5% as
+  the reset nears. **The backlog is empty, so nothing runs until you approve a task.** Codex
+  also keeps 20%, and is refused for unattended work because it cannot be contained.
+- Ray's FirstMate has a home of its own, `~/.local/share/ray/firstmate`. Yours and its three
+  unfinished tasks were not touched.
+- Ray may work only in `ray-ai-assistant`. Add folders to `RAY_PROJECT_ROOTS` in `.env`.
+
+## Not proven
+
+1. **A FirstMate worker finishing a task.** Starting, splitting into two worktrees, status and
+   cancel work. Workers then stop at Codex's or Claude's "do you trust this folder?" question,
+   which is yours to answer.
+2. **Clicking in other Mac apps.** Opening and reading work. The Mac was locked all night.
+3. **Your own voice through the microphone**, and the companion over full-screen apps.
 
 ## Only you can do
 
-- Second Claude account: `CLAUDE_CONFIG_DIR=<folder> claude auth login`, then `RAY_CLAUDE_PROFILES=<name>=<folder>`. Only one login exists today, so two were never tested together.
-- FirstMate: set `RAY_FIRSTMATE_DIR`. It has unfinished tasks of its own, which go on when it starts.
-- Codevisor: move it from its disk image to Applications. Its command is broken until then.
-- Email: create a Google OAuth client. None is set up.
-- Unattended work: read `docs/sleepytoken.md` before turning it on.
+- FirstMate: open `codex` once in each project it should work in, and answer the question.
+- Mac control: if Ray.app asks for Accessibility or Screen Recording, allow it.
+- Instinct: put `RAY_INSTINCT_CONTACT=<number>` in `.env`. Until then the message opens with no
+  recipient.
+- Stand-in: if Gemini's free allowance runs out, Ray says so and stops. Choose who may take
+  over in **Settings → Who does what**.
+- Claude: if paid extra usage is on in your Claude account, turn it off. Ray cannot.
 
-## Try it, and undo it
+## Worth knowing
 
-From the folder Ray normally runs in, with Ray's window closed:
+- While testing FirstMate, the agent answered "yes" to Claude's folder-trust question in two
+  worker windows, for one throwaway test folder each. That was not its decision to make. Both sessions
+  were ended, which ended the trust, and it answered no more.
+- A draft titled "Ray draft test" to `nobody@example.com` is in your Gmail. Delete it.
+- If you choose "always allow" for project changes or repairs, it covers later ones too.
 
-    RAY_CHECKOUT="$PWD" python3 ~/.local/share/ray-dev/ecosystem/scripts/ray-release activate claude/ecosystem
-    python3 .ray/recover rollback     # back to the version before, even if Ray will not open
+## Undo
 
-It backs up the database first and goes back by itself if the new version is unhealthy.
-Because of points 4 and 5, watch the first one. Last known good: `fc12daf`. A verified manual
-backup is in `~/.local/share/ray-backup-2026-12-19-before-ecosystem/`.
+    cd ~/ray-ai-assistant && python3 .ray/recover rollback
 
-Tests, in `backend/` (never point this at the real database):
+That returns to the version before the latest activation and works even if Ray will not open.
+Backups from before today's change, including the old Ray.app, are in
+`~/.local/share/ray/manual-backup-20261220/`.
 
-    RAY_TEST_DATABASE_URL=postgresql+asyncpg://ray:ray@localhost:5433/ray_eco_test uv run pytest -q
+## Next phase, not started
 
-## Prompt for the next agent
+Agents away from this Mac: see the end of `docs/10 Development Roadmap.md`.
 
-> Work in `~/.local/share/ray-dev/ecosystem`, branch `claude/ecosystem`. Read `FINAL_HANDOFF.md`
-> and then `~/Downloads/RAY_MASTER_EXECUTION_BRIEF.md`. Do "Not done" in order, starting with a
-> separate copy of Ray on its own ports and database (`RAY_PORT`, `RAY_WEB_PORT`, `RAY_DB_PORT`,
-> `RAY_DB_CONTAINER`, `RAY_DATA_DIR`). Use a FirstMate lab home (`bin/fm-lab-home.sh`), never the
-> active one. Do not merge to main, activate the live Ray, send or publish anything, or put
-> private notes in the repository. Commit as you go and keep this file true.
-
-Start reading at `backend/ray/core/`: `routing.py`, `jobs.py`, `work.py`, `plans.py`,
-`engineering.py`, `night.py`. The tools are in `backend/ray/tools/work_tools.py`.
+Code to read first: `backend/ray/core/` (`routing.py`, `jobs.py`, `plans.py`, `engineering.py`,
+`night.py`), then `backend/ray/tools/work_tools.py`. Never run tests against the real database.
