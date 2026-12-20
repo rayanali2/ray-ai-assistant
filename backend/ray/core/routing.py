@@ -160,7 +160,8 @@ async def settle(
         )
     effort = exact_effort(decision.effort, model, models)
     if effort != decision.effort:
-        decision.reason += f" It has no {decision.effort} effort, so this uses {effort}."
+        used = effort or "its own default"
+        decision.reason += f" It has no {decision.effort} effort, so this uses {used}."
     decision.model, decision.effort = model, effort
     return decision
 
@@ -193,9 +194,9 @@ def exact_effort(wanted: str, model: str, models: Sequence[ModelInfo]) -> str:
     )
     if info is None or not info.efforts or not wanted or wanted in info.efforts:
         return wanted if info is not None and info.efforts else ""
-    ceiling = _ORDER.index(wanted) if wanted in _ORDER else len(_ORDER)
+    ceiling = _ORDER.index(wanted) if wanted in _ORDER else 0
     known = [effort for effort in _ORDER[:ceiling] if effort in info.efforts]
-    return known[-1] if known else info.efforts[0]
+    return known[-1] if known else ""
 
 
 def describe_allowance(limits: Sequence[LimitRead]) -> str:

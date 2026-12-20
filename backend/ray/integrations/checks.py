@@ -22,6 +22,7 @@ from pathlib import Path
 import structlog
 
 from ray.integrations import sandbox
+from ray.leftovers import noted
 from ray.services.errors import ServiceError
 
 log = structlog.get_logger()
@@ -176,9 +177,10 @@ async def _run(
 
     ok, note = False, ""
     try:
-        async with asyncio.timeout(seconds):
-            await read()
-            ok = await process.wait() == 0
+        with noted(process.pid):
+            async with asyncio.timeout(seconds):
+                await read()
+                ok = await process.wait() == 0
     except TimeoutError:
         note = f"\nStopped after {seconds:.0f} seconds."
     finally:

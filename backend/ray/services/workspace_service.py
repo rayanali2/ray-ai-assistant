@@ -98,8 +98,16 @@ async def open_checkout(
     """A new copy on a new branch, or the one an earlier attempt left."""
     if directory and branch and Path(directory).is_dir():  # noqa: ASYNC240
         checkout = Checkout(repository, Path(directory), branch, base or await _head(repository))
-        _confirm(checkout)
+        await _confirm(checkout)
         return checkout
+    if directory and branch:
+        # The folder is gone, but not the work that was committed in it.
+        try:
+            await _git(repository, "rev-parse", "--verify", f"refs/heads/{branch}")
+        except ServiceError as exc:
+            raise ServiceError(f"Its files and its branch {branch} are both gone.") from exc
+        await _git(repository, "worktree", "add", "--force", directory, branch)
+        return Checkout(repository, Path(directory), branch, base or await _head(repository))
     path = _directory(repository)
     name = f"ray/{path.name.rsplit('-', 1)[-1]}"
     start = base or await _head(repository)
@@ -124,27 +132,36 @@ async def build_on(checkout: Checkout, commits: list[str]) -> Checkout:
     return replace(checkout, base=await _head(checkout.directory))
 
 
-def _confirm(checkout: Checkout) -> None:
-    """The copy still points at its own repository.
-
-    Git reads its settings from wherever this one line leads, and settings can name
-    programs to run. A worker that changed it must not choose them.
-    """
+def _linked(checkout: Checkout) -> bool:
     link = checkout.directory / ".git"
     target = link.read_text().strip() if link.is_file() and not link.is_symlink() else ""
     # The repository's own record of the copy, which is out of the worker's reach. Git
     # chooses its name, which is not always the folder's.
     for record in (checkout.repository / ".git" / "worktrees").glob("*/gitdir"):
         if Path(record.read_text().strip()).resolve() == link.resolve():
-            if target.removeprefix("gitdir: ") == str(record.parent):
-                return
-            break
-    raise ServiceError("The copy's git link was changed, so its work was not read.")
+            return target.removeprefix("gitdir: ") == str(record.parent)
+    return False
+
+
+async def _confirm(checkout: Checkout) -> None:
+    """The copy still points at its own repository and is on its own branch.
+
+    Git reads its settings from wherever this one line leads, and settings can name
+    programs to run. A worker that changed it must not choose them.
+    """
+    if not await asyncio.to_thread(_linked, checkout):
+        raise ServiceError("The copy's git link was changed, so its work was not read.")
+    present = (await _git(checkout.directory, "branch", "--show-current")).strip()
+    if present != checkout.branch:
+        raise ServiceError(
+            f"The copy was moved to {present or 'no branch'}, so its work was not read. "
+            f"It belongs on {checkout.branch}."
+        )
 
 
 async def diff(checkout: Checkout, *options: str) -> str:
     """Everything that changed since the branch began, new files included."""
-    _confirm(checkout)
+    await _confirm(checkout)
     await _git(checkout.directory, "add", "--all", "--intent-to-add")
     return await _git(
         checkout.directory, "diff", "--no-ext-diff", "--no-textconv", *options, checkout.base
@@ -153,7 +170,7 @@ async def diff(checkout: Checkout, *options: str) -> str:
 
 async def commit(checkout: Checkout, message: str) -> str:
     """Record the work on its own branch. Empty when there is nothing to record."""
-    _confirm(checkout)
+    await _confirm(checkout)
     await _git(checkout.directory, "add", "--all")
     if (await _git(checkout.directory, "status", "--porcelain")).strip():
         identity = ("-c", "user.name=Ray", "-c", "user.email=ray@localhost")

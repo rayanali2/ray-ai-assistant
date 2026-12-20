@@ -52,7 +52,7 @@ function readPayload(value) {
     jobs: rows(value.jobs, (item) => ID.test(item.id) && STATES.includes(item.state)
       ? { id: item.id, title: line(item.title) || "Untitled job", provider: line(item.provider, 60), state: item.state, activity: line(item.activity), updatedAt: when(item.updated_at), actions: ACTIONS.filter((action) => Array.isArray(item.actions) && item.actions.includes(action)), conversation: ID.test(item.conversation_id) ? item.conversation_id : null } : null),
     approvals: rows(value.approvals, (item) => ID.test(item.id)
-      ? { id: item.id, summary: line(item.summary) || "A request", consequence: line(item.consequence, 400) || "Open Ray to read exactly what it would do.", createdAt: when(item.created_at) } : null),
+      ? { id: item.id, summary: line(item.summary) || "A request", consequence: line(item.consequence, 400) || "Open Ray to read exactly what it would do.", createdAt: when(item.created_at), decideHere: item.decide_here === true } : null),
     workspace: line(value.workspace, 60),
   };
 }
@@ -116,7 +116,7 @@ const FAILURES = {
 function viewOf({ snapshot = null, fetchedAt = null, failure = null, acting = {}, outcome = null, checking = false }, now, locale) {
   const signal = signalOf(snapshot, failure);
   const stale = Boolean(failure) || fetchedAt === null || now - fetchedAt > STALE_AFTER;
-  const approvals = (snapshot?.approvals ?? []).map((item) => ({ id: item.id, summary: item.summary, consequence: item.consequence, age: `Asked ${ago(item.createdAt, now)}`, acting: acting[item.id] ?? null }));
+  const approvals = (snapshot?.approvals ?? []).map((item) => ({ id: item.id, summary: item.summary, consequence: item.consequence, decideHere: item.decideHere, age: `Asked ${ago(item.createdAt, now)}`, acting: acting[item.id] ?? null }));
   const jobs = (snapshot?.jobs ?? []).map((job) => ({ id: job.id, title: job.title, provider: job.provider, state: job.state, word: STATE_WORDS[job.state], activity: job.activity, age: ago(job.updatedAt, now), actions: job.actions, opens: job.conversation !== null, acting: acting[job.id] ?? null }));
   const accounts = (snapshot?.accounts ?? []).map((account) => {
     const short = allowance(account.short, now, locale);
@@ -231,7 +231,7 @@ function readMessage(value) {
 /** Whether what was shown still allows it. An old picture is never acted on. */
 function permitted(message, { snapshot, fetchedAt, failure, acting }, now) {
   if (!snapshot || failure || fetchedAt === null || now - fetchedAt > STALE_AFTER || acting[message.id]) return false;
-  if (message.type === "approval") return snapshot.approvals.some((item) => item.id === message.id);
+  if (message.type === "approval") return snapshot.approvals.some((item) => item.id === message.id && (message.action === "reject" || item.decideHere));
   return snapshot.jobs.some((job) => job.id === message.id && job.actions.includes(message.action));
 }
 

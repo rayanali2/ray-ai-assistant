@@ -165,8 +165,11 @@ def restore(dump: Path) -> None:
     if done.returncode:
         raise Failed(f"The backup did not go back in: {done.stderr.decode(errors='replace')[:300]}")
     admin(f"select pg_terminate_backend(pid) from pg_stat_activity where datname = '{name}'")
-    admin(f'alter database "{name}" rename to "{kept}"')
-    admin(f'alter database "{fresh}" rename to "{name}"')
+    # One command is one transaction, so there is always a database with Ray's name.
+    admin(
+        f'alter database "{name}" rename to "{kept}"; '
+        f'alter database "{fresh}" rename to "{name}"'
+    )
     say(f"The newer database is kept as {kept}")
 
 
@@ -232,15 +235,18 @@ def drain() -> None:
 
 def stop() -> None:
     run(sys.executable, "scripts/ray", "stop")
-    for _ in range(20):
-        try:
-            ask("/health", timeout=1)
-        except urllib.error.HTTPError:
-            pass
-        except (OSError, ValueError):
-            return
-        time.sleep(0.5)
-    raise Failed("Ray is still running, though not from here. Quit it, then try again.")
+    for path, web in (("/health", False), ("/", True)):
+        for _ in range(20):
+            try:
+                ask(path, web=web, timeout=1)
+            except urllib.error.HTTPError:
+                pass
+            except (OSError, ValueError) as exc:
+                if not isinstance(exc, TimeoutError):
+                    break
+            time.sleep(0.5)
+        else:
+            raise Failed("Ray is still running, though not from here. Quit it, then try again.")
 
 
 def install() -> None:
@@ -314,23 +320,24 @@ def go_back(reason: str) -> None:
         raise Failed("There is no earlier version on record to return to.")
     say(f"Returning to {previous['revision'][:10]}")
     write_state(phase="returning", reason=reason)
-    with contextlib.suppress(Failed):
-        drain()
-        stop()
+    drain()
+    stop()
+    rows = counts()
     if schema() != previous["schema"]:
         # What the newer version stored goes with its tables, so it is kept first.
-        with contextlib.suppress(Failed):
-            back_up(dump.parent / f"before-return-{datetime.now():%H%M%S}")
+        # Without that copy nothing is undone, because it could not be brought back.
+        back_up(dump.parent / f"before-return-{datetime.now():%H%M%S}")
         try:
             run("uv", "run", "--no-sync", "alembic", "downgrade", previous["schema"],
                 cwd=ROOT / "backend")
         except Failed:
             say("Its database change could not be undone step by step. Restoring the backup")
             restore(dump)
+            rows = dict(state.get("rows") or {})
     switch(previous)
     install()
     start()
-    healthy({})
+    healthy(rows)
     write_state(phase="returned", good=previous["revision"], reason=reason)
     say("Ray is healthy on the version before")
 

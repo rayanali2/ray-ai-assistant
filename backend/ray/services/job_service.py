@@ -141,7 +141,19 @@ async def due(session: AsyncSession) -> list[uuid.UUID]:
             )
         )
     ).scalars()
-    return [*refilled, *unwatched]
+    # Accepted, but Ray ended before it began. Parts of a plan wait for the plan, and
+    # unattended tasks for their own schedule.
+    unbegun = (
+        await session.execute(
+            select(Job.id).where(
+                Job.state == "queued",
+                Job.kind.in_(("project", "repair", "firstmate", "codevisor")),
+                or_(Job.parent_id.is_(None), Job.attempts > 0),
+                Job.updated_at < now - STALE_AFTER,
+            )
+        )
+    ).scalars()
+    return list(dict.fromkeys([*refilled, *unwatched, *unbegun]))
 
 
 async def external(session: AsyncSession, system: str) -> Sequence[Job]:
@@ -203,16 +215,22 @@ async def settle(
     state: JobState,
     *,
     only_from: Sequence[JobState] = (*LIVE, *WAITING),
+    holder: str = "",
     **values: Any,
 ) -> bool:
-    """End or suspend the job. A finished job stays as it finished."""
+    """End or suspend the job. A finished job stays as it finished.
+
+    ``holder`` is the runner that worked on it. Its word counts only while it has the job.
+    """
     if state in FINISHED:
         values["finished_at"] = datetime.now(UTC)
     if "activity" in values:
         values["activity"] = str(values["activity"])[:300]
     changed = await session.execute(
         update(Job)
-        .where(Job.id == job_id, Job.state.in_(only_from))
+        .where(
+            Job.id == job_id, Job.state.in_(only_from), *([Job.runner == holder] if holder else [])
+        )
         .values(state=state, runner="", heartbeat_at=None, **values)
         .returning(Job.id)
     )
@@ -249,6 +267,9 @@ async def abandon_lost(session: AsyncSession, runner: str) -> list[uuid.UUID]:
 
 
 def actions(job: Job) -> list[JobAction]:
+    if job.external_system == "codevisor":
+        # It can end an agent but not pause one.
+        return ["cancel"] if job.state in (*LIVE, *WAITING) else []
     if job.state in LIVE:
         return ["pause", "cancel"]
     if job.state in WAITING:

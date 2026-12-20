@@ -3630,6 +3630,10 @@
             "type": "string",
             "title": "Consequence"
           },
+          "decide_here": {
+            "type": "boolean",
+            "title": "Decide Here"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -3642,6 +3646,7 @@
           "tool",
           "summary",
           "consequence",
+          "decide_here",
           "created_at"
         ],
         "title": "CompanionApproval"

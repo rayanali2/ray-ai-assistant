@@ -26,13 +26,22 @@ def _words(tool: str) -> str:
     return f"{verb or area} {area if verb else ''}".replace("_", " ").strip().capitalize()
 
 
+# Their descriptions below leave nothing out that would change the answer.
+_DECIDED_HERE = {
+    "engineering.start_firstmate", "engineering.delegate", "plans.start",
+    "providers.change_project", "ray.repair",
+}  # fmt: skip
+
+
 def describe(tool: str, payload: dict[str, object]) -> tuple[str, str]:
     """A request in one line, and what approving it does. Never the text it carries."""
+    title = str(payload.get("title") or "")
+    about = f": {title}" if title else ""
     project = str(payload.get("project") or "")
     who = label_for(str(payload.get("provider") or "")) if payload.get("provider") else "An agent"
     if tool == "providers.change_project":
         return (
-            f"{who} wants to change {project}",
+            f"{who} wants to change {project}{about}",
             "Works in a separate copy on a new branch. Your files and main are not touched.",
         )
     if tool == "plans.start":
@@ -55,17 +64,17 @@ def describe(tool: str, payload: dict[str, object]) -> tuple[str, str]:
         )
     if tool == "engineering.delegate" and payload.get("to") == "codevisor":
         return (
-            f"Codevisor wants to start work on {project or 'a project'}",
+            f"Codevisor wants to start work on {project or 'a project'}{about}",
             "One agent works in a separate copy. Nothing is merged.",
         )
     if tool == "engineering.delegate":
         return (
-            f"FirstMate wants to start work on {project or 'a project'}",
+            f"FirstMate wants to start work on {project or 'a project'}{about}",
             "Its workers use your accounts and open a pull request. Nothing is merged.",
         )
     if tool == "ray.repair":
         return (
-            "Change Ray itself",
+            f"Change Ray itself{about}",
             "Works in a separate copy and runs the tests. The Ray you are using is not changed.",
         )
     if tool == "ray.activate":
@@ -102,6 +111,7 @@ async def read(session: AsyncSession, user_id: uuid.UUID) -> CompanionRead:
                 tool=item.tool_name,
                 summary=summary,
                 consequence=consequence,
+                decide_here=item.tool_name in _DECIDED_HERE,
                 created_at=item.created_at,
             )
         )

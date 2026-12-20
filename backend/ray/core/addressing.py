@@ -44,6 +44,12 @@ _PATTERNS = tuple(
 )
 
 
+# Model names that are also ordinary words. "Filled with helium" asks for nobody, while
+# "with helium on high", "Gemini helium" and "use helium" do.
+_EVERYDAY = {"hydrogen", "helium", "carbon", "neon", "haiku", "sonnet", "fable", "sol", "terra",
+             "luna"}  # fmt: skip
+
+
 # What speech recognition writes for names it does not expect. Only corrected where a
 # provider is being addressed, so a person called Devon keeps their name elsewhere.
 _MISHEARD = {
@@ -126,6 +132,8 @@ def read(message: str) -> Address:
     for pattern in _PATTERNS:
         match = pattern.search(message)
         if match is None:
+            continue
+        if pattern is _PATTERNS[-1] and match["who"].lower() in _EVERYDAY:
             continue
         found: dict[str, Named] = {}
         for words in re.findall(_NAME, match["who"], re.IGNORECASE):

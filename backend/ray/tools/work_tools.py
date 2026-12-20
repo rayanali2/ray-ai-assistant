@@ -15,14 +15,14 @@ from ray.core import night, plans
 from ray.core.jobs import get_runner
 from ray.domain.work import FINISHED, JobAction, JobKind
 from ray.integrations import inventory, itself
-from ray.integrations.codevisor import Codevisor
+from ray.integrations.codevisor import HARNESSES, Codevisor
 from ray.integrations.firstmate import SESSION, FirstMate
 from ray.llm.catalog import label_for
 from ray.schemas import WorkspaceWrite
 from ray.services import job_service, policy_service, space_service, workspace_service
 from ray.services.errors import ServiceError
 from ray.tools.manager import Tool, ToolContext
-from ray.tools.provider_tools import job_choices, start_job, who
+from ray.tools.provider_tools import job_choices, named_provider, start_job, who
 
 Args = dict[str, object]
 
@@ -60,6 +60,11 @@ async def _jobs(ctx: ToolContext, arguments: Args) -> Args:
     }
 
 
+async def _prepare_control(ctx: ToolContext, arguments: Args) -> Args:
+    job = await job_service.find(ctx.session, ctx.user_id, _text(arguments, "job"))
+    return {**arguments, "job": str(job.id), "title": job.title}
+
+
 async def _control(ctx: ToolContext, arguments: Args) -> Args:
     action = _text(arguments, "action", need=True)
     if action not in ("pause", "resume", "cancel"):
@@ -95,6 +100,13 @@ async def _save_workspace(ctx: ToolContext, arguments: Args) -> Args:
         ctx.session, ctx.user_id, WorkspaceWrite.model_validate({**fields, **said, "name": name})
     )
     return {"workspace": space.model_dump(mode="json")}
+
+
+def _workspace_summary(arguments: Args) -> str:
+    chosen = arguments.get("preferences")
+    wanted = chosen if isinstance(chosen, dict) else {}
+    said = ", ".join(f"{key} {value}" for key, value in wanted.items() if value)
+    return f"Always use {said} in the workspace {arguments.get('name')}."
 
 
 async def _open_workspace(ctx: ToolContext, arguments: Args) -> Args:
@@ -180,6 +192,7 @@ async def _prepare_delegate(ctx: ToolContext, arguments: Args) -> Args:
     to = _text(arguments, "to") or "firstmate"
     if to not in ("firstmate", "codevisor"):
         raise ServiceError("to must be firstmate or codevisor.")
+    harness = provider = ""
     if to == "firstmate":
         note = (await FirstMate().ready()).detail
         if not FirstMate().installed:
@@ -188,7 +201,14 @@ async def _prepare_delegate(ctx: ToolContext, arguments: Args) -> Args:
         status = await Codevisor().status()
         if not status.running:
             raise ServiceError(status.detail)
-        note = status.detail
+        provider = named_provider(ctx.request, _text(arguments, "agent"))
+        if not provider:
+            route = (await policy_service.read(ctx.session, ctx.user_id)).routes.get("code")
+            provider = route.provider if route else "codex_cli"
+        harness = HARNESSES.get(provider, "")
+        if not harness:
+            raise ServiceError(f"Codevisor has no agent for {label_for(provider)}.")
+        note = f"{label_for(provider)} does it, in a worktree of its own."
     return {
         "to": to,
         "title": _text(arguments, "title", need=True)[:120],
@@ -199,6 +219,8 @@ async def _prepare_delegate(ctx: ToolContext, arguments: Args) -> Args:
         "request": ctx.request,
         "workspace_id": str(ctx.workspace_id) if ctx.workspace_id else "",
         "note": note,
+        "provider": provider,
+        "harness": harness,
     }
 
 
@@ -458,6 +480,11 @@ WORK_TOOLS: tuple[Tool, ...] = (
             action=_about("", enum=["pause", "resume", "cancel"]),
         ),
         handler=_control,
+        prepare=_prepare_control,
+        side_effect=True,
+        # Stopping never asks. Going on spends an allowance again.
+        asks_when=lambda args: args.get("action") == "resume",
+        summarise=lambda args: f"Go on with “{args.get('title')}”.",
         timeout_seconds=120,
     ),
     Tool(
@@ -484,6 +511,10 @@ WORK_TOOLS: tuple[Tool, ...] = (
             },
         ),
         handler=_save_workspace,
+        side_effect=True,
+        # Which account and effort a workspace uses decides what is spent.
+        asks_when=lambda args: bool(args.get("preferences")),
+        summarise=_workspace_summary,
     ),
     Tool(
         name="workspaces.open",
@@ -543,6 +574,7 @@ WORK_TOOLS: tuple[Tool, ...] = (
             acceptance=_LIST,
             constraints=_LIST,
             to=_about("", enum=["firstmate", "codevisor"]),
+            agent=_about("For Codevisor, the provider that the user named, if any."),
         ),
         handler=_delegate,
         prepare=_prepare_delegate,

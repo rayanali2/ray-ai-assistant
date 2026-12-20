@@ -171,7 +171,8 @@ async def enqueue(
     change must stay within (empty: anywhere in the project).
     """
     repository = workspace_service.find(project)
-    found = secret_scan.find(f"{title}\n{request}", workspace_service.own_secrets())
+    said = "\n".join((title, request, *checks, *paths))
+    found = secret_scan.find(said, workspace_service.own_secrets())
     if found:
         raise ServiceError(f"The task contains a secret ({', '.join(found)}). Take it out first.")
     if route is not None:

@@ -73,7 +73,7 @@ def profile(
     rules.append(
         '(allow file-write* (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/"))'
     )
-    rules.append('(deny file-read* (regex #"/\\.env(\\.[a-z]+)?$"))')
+    rules.append('(deny file-read* (regex #"/\\.[eE][nN][vV](rc|RC)?(\\.[^/]+)?$"))')
     rules.append('(allow file-read* (regex #"/\\.env\\.example$"))')
     rules += ["(deny network*)", "(deny appleevent-send)", "(deny job-creation)"]
     rules += ["(deny signal)", "(allow signal (target same-sandbox))"]

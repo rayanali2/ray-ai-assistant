@@ -138,7 +138,8 @@ function approval(item) {
     : asking ? confirmation(item, { title: "Approve this?", means: item.consequence, yes: "Yes, approve", no: "Not yet", kind: "primary", act: () => ray.approval(item.id, "approve", true) })
     : [h("p", { class: "means" }, item.consequence),
       h("div", { class: "buttons" },
-        button("Approve", `ask:${item.id}`, () => ask(item.id), "primary", locked()),
+        item.decideHere ? button("Approve", `ask:${item.id}`, () => ask(item.id), "primary", locked())
+          : button("Read it in Ray", `read:${item.id}`, () => { ray.open(); go("dot"); }, "primary"),
         button("Reject", `reject:${item.id}`, () => ray.approval(item.id, "reject", false), "", locked()))]);
 }
 

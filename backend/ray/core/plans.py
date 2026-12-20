@@ -104,7 +104,7 @@ async def save(
     data = plan.model_dump()
     if replaces:
         job = await job_service.find(session, user_id, replaces)
-        if job.kind != "plan" or job.contract.get("started"):
+        if job.kind != "plan" or job.contract.get("started") or "making" in job.contract:
             raise ServiceError("Only a plan that has not been started can be revised.")
         version = int(job.contract.get("version", 1)) + 1
         history = [*job.evidence.get("versions", []), job.contract]
@@ -172,7 +172,13 @@ async def start(session: AsyncSession, user_id: uuid.UUID, plan_id: uuid.UUID) -
     conversation_id, workspace_id = job.conversation_id, job.workspace_id
     if contract.get("started"):
         return {"plan": str(plan_id), "started": contract["started"]}
-    made: dict[str, str] = {}
+    # What an interrupted start already made. From here on the plan cannot be revised.
+    made: dict[str, str] = dict(contract.get("making") or {})
+
+    async def keep() -> None:
+        await job_service.note(session, plan_id, contract={**contract, "making": made})
+
+    await keep()
     # FirstMate coordinates engineering, so it gets the tasks of one project together
     # and divides them among its own workers.
     together: dict[str, list[PlanTask]] = {}
@@ -180,12 +186,15 @@ async def start(session: AsyncSession, user_id: uuid.UUID, plan_id: uuid.UUID) -
         if task.owner == "firstmate":
             together.setdefault(task.project, []).append(task)
         elif task.owner == "you":
+            if task.key in made:
+                continue
             created = await task_service.create_task(
                 session,
                 user_id,
                 TaskCreate(title=task.title, description=task.detail),
             )
             made[task.key] = f"task:{created.id}"
+            await keep()
         else:
             route = await route_for(
                 session, user_id, "code", task.provider, workspace_id=workspace_id
@@ -235,6 +244,7 @@ async def start(session: AsyncSession, user_id: uuid.UUID, plan_id: uuid.UUID) -
             workspace_id=workspace_id,
         )
         made |= {key: f"job:{child.id}" for key in keys}
+    contract.pop("making", None)
     contract["started"] = made
     await job_service.note(session, plan_id, contract=contract)
     return {"plan": str(plan_id), "started": made}
@@ -260,6 +270,8 @@ async def carry_out(work: Work, runner: JobRunner) -> Outcome:
             c
             for c in children
             if c.state in ("failed", "cancelled", "needs_you", "paused", "interrupted")
+            # Waiting for an allowance, after which it goes on by itself.
+            and not (c.state == "paused" and c.evidence.get("resume_at"))
         ]
         for child in children:
             waits_for = set(_names(child.contract.get("depends_on"))) - mine

@@ -223,3 +223,24 @@ async def test_a_message_finds_its_workspace(session: AsyncSession, user_id: uui
         await space_service.write(
             session, user_id, WorkspaceWrite(name="X", preferences={"provider": "hal"})
         )
+
+
+@pytest.mark.parametrize(
+    ("message", "provider"),
+    [
+        ("The balloon was filled with helium.", ""),
+        ("He ended the poem with haiku", ""),
+        ("Draft the essay with Opus", "claude_cli"),
+        ("Review this with neon on high", "antigravity_cli"),
+        ("Use neon to review this", "antigravity_cli"),
+    ],
+)
+def test_an_ordinary_word_is_not_a_request_for_a_model(message: str, provider: str) -> None:
+    named = read(message).named
+    assert (named[0].entry.name if named else "") == provider
+
+
+def test_an_effort_below_everything_a_model_has_is_left_to_the_model() -> None:
+    high_only = [ModelInfo(id="m", label="m", efforts=("high", "xhigh"), default=True)]
+    assert routing.exact_effort("low", "m", high_only) == ""
+    assert routing.exact_effort("turbo", "m", high_only) == ""

@@ -17,10 +17,12 @@ so it works on macOS and Linux with uv + pnpm + Docker already installed.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import platform
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -404,19 +406,43 @@ def _start(args: argparse.Namespace) -> None:
             subprocess.run(["xdg-open", url], check=False)
 
 
+def _ended(group: int) -> bool:
+    """Wait for a process group to finish, and end it if it takes too long."""
+    for attempt in range(80):
+        if attempt == 60:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(group, signal.SIGKILL)
+        try:
+            os.killpg(group, 0)
+        except (ProcessLookupError, PermissionError):
+            return True
+        time.sleep(0.25)
+    return False
+
+
 def _stop(args: argparse.Namespace) -> None:
     if not PID_FILE.exists():
         print("No PID file found; services may not be running.")
         return
+    left = []
     for line in PID_FILE.read_text().strip().splitlines():
         name, _, pid = line.partition("\t")
         if pid.isdigit():
-            pid_int = int(pid)
             try:
-                os.killpg(os.getpgid(pid_int), 15)
-                print(f"Stopped {name} (pid {pid})")
+                group = os.getpgid(int(pid))
+                os.killpg(group, signal.SIGTERM)
             except (ProcessLookupError, OSError):
                 print(f"{name} (pid {pid}) was not running.")
+                continue
+            if _ended(group):
+                print(f"Stopped {name} (pid {pid})")
+            else:
+                left.append(line)
+                print(f"{name} (pid {pid}) did not stop.")
+    if left:
+        # Kept on record, so that stopping it can be tried again.
+        PID_FILE.write_text("\n".join(left))
+        sys.exit(1)
     PID_FILE.unlink(missing_ok=True)
     if args.postgres:
         subprocess.run(["docker", "stop", DB_CONTAINER], check=False)

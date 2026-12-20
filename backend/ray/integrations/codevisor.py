@@ -15,6 +15,15 @@ from pathlib import Path
 from ray.services.errors import ServiceError
 
 _APPS = (Path("/Applications/Codevisor.app"), Path("~/Applications/Codevisor.app").expanduser())
+# Its own names for the agents that Ray knows by their provider.
+HARNESSES = {
+    "claude_cli": "claude-code",
+    "codex_cli": "codex",
+    "antigravity_cli": "antigravity",
+    "gemini": "gemini",
+    "grok_cli": "grok-build",
+    "devin_cli": "devin",
+}
 _INSIDE = "Contents/Resources/server/darwin-arm64/bin/codevisor"
 
 

@@ -613,6 +613,8 @@ class CompanionApproval(BaseModel):
     tool: str
     summary: str
     consequence: str
+    decide_here: bool
+    """False when only Ray's own window shows all that approving it would do."""
     created_at: datetime
 
 

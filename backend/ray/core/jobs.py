@@ -8,13 +8,16 @@ closing the window loses nothing, and a Ray that crashed mid-way leaves a job ma
 import asyncio
 import contextlib
 import os
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
+from sqlalchemy.exc import SQLAlchemyError
 
+from ray import leftovers
 from ray.db.session import get_sessionmaker
 from ray.domain.work import JobAction, JobState
 from ray.llm.registry import pinned_to, watching
@@ -149,7 +152,10 @@ class JobRunner:
         if task is not None:
             self._asked[job_id] = state
             task.cancel()
-            await asyncio.wait({task}, timeout=15)
+            _, still = await asyncio.wait({task}, timeout=15)
+            if still:
+                # It is recorded as stopped when it really has, in _carry_out.
+                raise ServiceError("It was told to stop but has not yet. Look again in a minute.")
         async with get_sessionmaker()() as session:
             await job_service.settle(session, job_id, state, activity=_STOPPED[state])
             parts = [
@@ -171,6 +177,7 @@ class JobRunner:
             await asyncio.wait(set(self._tasks.values()), timeout=15)
 
     async def recover(self) -> None:
+        await leftovers.end()
         async with get_sessionmaker()() as session:
             for job_id in await job_service.abandon_lost(session, self.name):
                 log.info("job.interrupted", job_id=str(job_id))
@@ -222,12 +229,21 @@ class JobRunner:
             )
 
     async def _keep(self, job_id: uuid.UUID, worker: "asyncio.Task[Outcome]") -> None:
+        held = time.monotonic()
         while True:
             await asyncio.sleep(BEAT_SECONDS)
-            async with get_sessionmaker()() as session:
-                if not await job_service.beat(session, job_id, self.name):
-                    worker.cancel()
-                    return
+            try:
+                async with get_sessionmaker()() as session:
+                    mine = await job_service.beat(session, job_id, self.name)
+            except (OSError, SQLAlchemyError) as exc:
+                log.warning("job.beat_failed", job_id=str(job_id), error=type(exc).__name__)
+                # After this long someone else may take it, so this one must let go first.
+                mine = time.monotonic() - held < job_service.STALE_AFTER.total_seconds() / 2
+            else:
+                held = time.monotonic()
+            if not mine:
+                worker.cancel()
+                return
 
     async def _settle(self, work: Work, outcome: Outcome) -> None:
         values: dict[str, Any] = {"activity": outcome.activity, "error": outcome.error}
@@ -236,7 +252,7 @@ class JobRunner:
         if outcome.evidence:
             values["evidence"] = outcome.evidence
         async with get_sessionmaker()() as session:
-            await job_service.settle(session, work.id, outcome.state, **values)
+            await job_service.settle(session, work.id, outcome.state, holder=self.name, **values)
         self._news.set()
         log.info("job.settled", job_id=str(work.id), kind=work.kind, state=outcome.state)
 

@@ -8,11 +8,13 @@ import shutil
 import signal
 from abc import abstractmethod
 from collections.abc import AsyncIterator, Mapping
+from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory, gettempdir
 from types import MappingProxyType
 
+from ray.leftovers import noted
 from ray.llm.base import (
     Chunk,
     Completion,
@@ -209,7 +211,7 @@ class CLIProvider(LLMProvider):
             while data := await reader.read(4096):
                 diagnostics = (diagnostics + data.decode(errors="replace"))[-8192:]
 
-        with TemporaryDirectory(prefix="ray-chat-") as empty:
+        with TemporaryDirectory(prefix="ray-chat-") as empty, ExitStack() as kept:
             try:
                 async with asyncio.timeout(self.timeout_for(request)):
                     proc = await asyncio.create_subprocess_exec(
@@ -224,6 +226,8 @@ class CLIProvider(LLMProvider):
                         start_new_session=os.name == "posix",
                         limit=4 * 1024 * 1024,
                     )
+                    if request.can_edit:
+                        kept.enter_context(noted(proc.pid))
                     assert proc.stdin is not None and proc.stdout is not None
                     assert proc.stderr is not None
                     stderr_task = asyncio.create_task(drain(proc.stderr))

@@ -12,9 +12,11 @@ from ray.core import engineering, plans
 from ray.core.jobs import Handler, JobRunner, Outcome, Work
 from ray.db.session import get_sessionmaker
 from ray.integrations import inventory
+from ray.integrations.codevisor import Codevisor, Status
 from ray.integrations.firstmate import FirstMate
 from ray.services import job_service, task_service
 from ray.services.errors import ServiceError
+from ray.tools import work_tools
 from ray.tools.manager import ToolContext, get_manager
 
 
@@ -312,3 +314,25 @@ async def test_firstmate_opens_with_the_permissions_its_home_says(tmp_path) -> N
     assert command[:7] == [
         "claude", "--permission-mode", "auto", "--model", "sonnet", "--effort", "medium",
     ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("said", "harness"),
+    [
+        ("Have Codevisor fix quote-box, using Grok", "grok-build"),
+        ("Have Codevisor fix quote-box", "codex"),
+    ],
+)
+async def test_codevisor_is_told_which_agent(
+    session: AsyncSession, user_id: uuid.UUID, monkeypatch, said: str, harness: str
+) -> None:
+    async def running(_: Codevisor) -> Status:
+        return Status(True, True, "Codevisor is running.")
+
+    monkeypatch.setattr(Codevisor, "status", running)
+    ctx = ToolContext(session=session, user_id=user_id, request=said)
+    shown = await work_tools._prepare_delegate(
+        ctx,
+        {"to": "codevisor", "title": "t", "project": "quote-box", "task": "x", "agent": "Grok"},
+    )
+    assert shown["harness"] == harness

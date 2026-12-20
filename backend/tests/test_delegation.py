@@ -1,6 +1,7 @@
 """Deciding who answers, and handing over real work safely."""
 
 import asyncio
+import shutil
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -29,6 +30,7 @@ from ray.llm.providers.devin_cli import DevinCLIProvider
 from ray.llm.providers.grok_cli import GrokCLIProvider
 from ray.llm.registry import CallRecord, ProviderRegistry, pinned_to
 from ray.services import job_service, provider_service, workspace_service
+from ray.services.errors import ServiceError
 from ray.tools.manager import ToolContext, get_manager
 from tests.fakes import FakeProvider
 from tests.test_cli_providers import fake_cli
@@ -493,3 +495,18 @@ async def test_failed_delegation_is_reported_as_failed(
         {"providers": ["Claude"], "task": "hi"},
     )
     assert result.data["results"] == [{"provider": "Claude", "ok": False, "error": "down"}]
+
+
+async def test_a_lost_copy_is_rebuilt_and_a_moved_one_is_refused(repository: Path) -> None:
+    checkout = await workspace_service.open_checkout(repository)
+    (checkout.directory / "new.txt").write_text("kept\n")
+    saved = await workspace_service.commit(checkout, "work")
+    shutil.rmtree(checkout.directory)
+    again = await workspace_service.open_checkout(
+        repository, directory=str(checkout.directory), branch=checkout.branch, base=checkout.base
+    )
+    assert again == checkout
+    assert (again.directory / "new.txt").read_text() == "kept\n"
+    await workspace_service._git(again.directory, "switch", "-q", "--detach", saved)
+    with pytest.raises(ServiceError, match="was moved"):
+        await workspace_service.diff(again)

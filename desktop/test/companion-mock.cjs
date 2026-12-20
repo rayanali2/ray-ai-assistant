@@ -9,7 +9,7 @@ const job = (n, title, state, activity, provider = "Claude", minutes = 2) => ({
   id: uuid(n), title, provider, state, activity, updated_at: iso(-minutes), request: "PRIVATE the person's own words",
   actions: ["queued", "running"].includes(state) ? ["pause", "cancel"] : ["paused", "interrupted", "needs_you"].includes(state) ? ["resume", "cancel"] : state === "failed" ? ["resume"] : [],
 });
-const approval = (n, summary, consequence, tool = "providers.change_project") => ({ id: uuid(n), tool, summary, consequence, created_at: iso(-4), payload: { body: "PRIVATE message" } });
+const approval = (n, summary, consequence, tool = "providers.change_project") => ({ id: uuid(n), tool, summary, consequence, decide_here: tool !== "email.send", created_at: iso(-4), payload: { body: "PRIVATE message" } });
 
 const ACCOUNTS = () => [
   account("claude_cli", "Claude", limit(38, 95, 12), limit(71, 60 * 70, 12)),

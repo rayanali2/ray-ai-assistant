@@ -61,6 +61,8 @@ class Tool:
     an action they can read, not a JSON blob."""
     timeout_seconds: float | None = None
     """For a tool whose real work takes longer than the usual limit."""
+    asks_when: Callable[[dict[str, object]], bool] | None = None
+    """For a tool where only some calls need approval. Without it, every side effect does."""
     prepare: Callable[[ToolContext, dict[str, object]], Awaitable[dict[str, object]]] | None = None
     """Fills in choices the model left open, before the call is shown for approval, so
     that what is approved is exactly what later runs."""
@@ -128,7 +130,8 @@ class ToolManager:
             except (ServiceError, ValueError, KeyError, TypeError) as exc:
                 return ToolResult(tool=name, status="failed", error=str(exc))
 
-        if tool.side_effect and not self._standing_allowed(tool, mode):
+        asks = tool.side_effect and (tool.asks_when is None or tool.asks_when(arguments))
+        if asks and not self._standing_allowed(tool, mode):
             return await self._request_approval(ctx, tool, arguments)
 
         return await self._execute(ctx, tool, arguments)

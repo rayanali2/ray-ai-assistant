@@ -107,6 +107,16 @@ async def _prepare_change(ctx: ToolContext, arguments: dict[str, object]) -> dic
     }
 
 
+def named_provider(request: str, wanted: str) -> str:
+    """Whom the person named. A name that only the model came up with does not count."""
+    address = addressing.read(request)
+    if address.named:
+        return address.named[0].entry.name
+    if wanted and _mentioned(said := _entries(wanted)[0], request):
+        return said.name
+    return ""
+
+
 async def job_choices(ctx: ToolContext, intent: Intent, wanted: str) -> dict[str, object]:
     """Who does a job, on which model, as it is shown for approval and then followed.
 

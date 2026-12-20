@@ -85,7 +85,14 @@ def agent_for(provider: str, *, model: str = "", effort: str = "") -> Agent:
         "--permission-mode", "acceptEdits",
         "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
         "--setting-sources", "",
-        "--settings", '{"disableAllHooks":true}',
+        "--settings", json.dumps(
+            # The program needs the keychain file to sign in. The model's file tools do not.
+            {"disableAllHooks": True, "permissions": {"deny": [
+                f"{tool}({place}/**)"
+                for tool in ("Read", "Edit")
+                for place in (f"/{Path.home()}/Library", "~/Library")
+            ]}}
+        ),
         "--disable-slash-commands", "--no-session-persistence",
     ]  # fmt: skip
     if model:

@@ -4,7 +4,7 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ray.tools.manager import ToolContext, ToolManager
+from ray.tools.manager import ToolContext, ToolManager, get_manager
 
 
 def _manager() -> ToolManager:
@@ -85,3 +85,15 @@ async def test_reject_prevents_execution(session: AsyncSession, user_id: uuid.UU
     assert await manager.reject(session, user_id, result.invocation_id) is True
     replay = await manager.execute_approved(session, user_id, result.invocation_id)
     assert replay is None
+
+
+async def test_only_the_calls_that_spend_ask_first(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    ctx = ToolContext(session=session, user_id=user_id)
+    plain = await get_manager().invoke(ctx, "workspaces.save", {"name": "Physics"})
+    assert plain.status == "executed"
+    pinned = await get_manager().invoke(
+        ctx, "workspaces.save", {"name": "Physics", "preferences": {"provider": "codex_cli"}}
+    )
+    assert pinned.status == "pending_approval"

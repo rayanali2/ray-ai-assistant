@@ -281,7 +281,7 @@ class ProviderRegistry:
                 if name.strip()
             ),
         ]
-        if settings.orchestration == "auto":
+        if settings.orchestration == "auto" and choice is None:
             # Ollama joins only if it was asked for: most machines do not run it, and
             # failing to reach it every turn would be noise.
             ordered += [

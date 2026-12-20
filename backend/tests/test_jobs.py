@@ -1,14 +1,19 @@
 """Delegated work is durable, held by one process at a time, and stoppable."""
 
 import asyncio
+import os
+import signal
+import subprocess
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+import sqlalchemy as sa
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ray import leftovers
 from ray.core.jobs import Handler, JobRunner, Outcome, Work
 from ray.db.session import get_sessionmaker
 from ray.services import job_service
@@ -200,3 +205,70 @@ async def test_the_policy_is_read_changed_and_checked(auth_client: AsyncClient) 
 @pytest.mark.parametrize("path", ["/jobs", "/companion", "/policy"])
 async def test_work_needs_the_token(client: AsyncClient, path: str) -> None:
     assert (await client.get(path)).status_code == 401
+
+
+async def test_a_worker_that_lost_its_job_cannot_decide_how_it_ended(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    job = await make(session, user_id)
+    assert await job_service.claim(session, job.id, "second")
+    assert not await job_service.settle(session, job.id, "done", holder="first")
+    assert (await reread(job.id)).state == "running"
+    assert await job_service.settle(session, job.id, "done", holder="second")
+
+
+async def test_accepted_work_that_never_began_is_started(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    job = await make(session, user_id)
+    part = await make(session, user_id, key="part", parent_id=job.id)
+    assert await job_service.due(session) == []
+    await session.execute(sa.text("update jobs set updated_at = now() - interval '1 hour'"))
+    await session.commit()
+    assert await job_service.due(session) == [job.id]
+    assert part.id not in await job_service.due(session)
+
+
+async def test_work_that_has_not_stopped_is_not_said_to_have(
+    session: AsyncSession, user_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job = await make(session, user_id)
+    runner, started, release = JobRunner(), asyncio.Event(), asyncio.Event()
+
+    async def stubborn(_: Work) -> Outcome:
+        started.set()
+        while not release.is_set():
+            try:
+                await release.wait()
+            except asyncio.CancelledError:
+                continue
+        return Outcome("done", "Finished")
+
+    runner.register("project", Handler(stubborn))
+    runner.start(job.id)
+    await started.wait()
+    wait = asyncio.wait
+    monkeypatch.setattr(asyncio, "wait", lambda tasks, timeout=None: wait(tasks, timeout=0.1))
+    with pytest.raises(ServiceError, match="has not yet"):
+        await runner.act(user_id, job.id, "pause")
+    assert (await reread(job.id)).state == "running"
+    release.set()
+    monkeypatch.undo()
+    await runner.wait(job.id)
+    # It got to the end before it heard, so that is what is recorded.
+    assert (await reread(job.id)).state == "done"
+
+
+def test_programs_a_dead_ray_left_are_ended() -> None:
+    process = subprocess.Popen(["/bin/sleep", "60"], start_new_session=True)
+    other = subprocess.Popen(["/bin/sleep", "60"], start_new_session=True)
+    try:
+        with leftovers.noted(process.pid), leftovers.noted(other.pid):
+            # The id was given to another program since.
+            (leftovers._folder() / str(other.pid)).write_text("Mon Jan  1 00:00:00 2024")
+            assert leftovers._end() == 1
+        assert process.wait(timeout=5) == -signal.SIGKILL
+        assert other.poll() is None
+    finally:
+        os.killpg(other.pid, signal.SIGKILL)
+        other.wait()
