@@ -1,75 +1,220 @@
-"""Executive routing: the decision of which specialist should answer."""
+"""Who does a piece of work, and what happens when they cannot."""
+
+import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from ray.agents.registry import ROUTABLE_AGENTS
-from ray.agents.router import ExecutiveRouter
-from ray.config import get_settings
-from ray.llm.registry import ProviderRegistry
+from ray.config import Settings, claude_profile_folders
+from ray.core import routing
+from ray.core.addressing import read
+from ray.domain.work import Policy, Route
+from ray.llm.base import (
+    CompletionRequest,
+    LimitWindow,
+    LLMMessage,
+    ModelInfo,
+    NotSetUpError,
+    ProviderUnavailableError,
+    RateLimitedError,
+)
+from ray.llm.providers.claude_cli import ClaudeCLIProvider
+from ray.llm.providers.grok_cli import parse_quota
+from ray.llm.registry import Choice, ProviderRegistry, choosing
+from ray.schemas import WorkspaceRead, WorkspaceWrite
+from ray.services import space_service
 from tests.fakes import FakeProvider
 
-
-def _settings():
-    return get_settings().model_copy(update={"llm_provider": "mock", "llm_fallback_provider": None})
-
-
-@pytest.fixture
-def router() -> ExecutiveRouter:
-    # Register the fake under the name the chain will resolve to.
-    registry = ProviderRegistry(_settings())
-    registry.register("mock", FakeProvider())
-    return ExecutiveRouter(registry)
-
-
-async def test_keyword_route_matches_planning(router: ExecutiveRouter) -> None:
-    decision = await router.decide("Plan my week", enabled={"planning", "coding"})
-    assert decision.agents == ("planning",)
-    assert decision.mode == "keyword"
-
-
-async def test_keyword_route_matches_coding(router: ExecutiveRouter) -> None:
-    decision = await router.decide("debug my Python function", enabled={"coding"})
-    assert decision.agents == ("coding",)
+REQUEST = CompletionRequest(messages=[LLMMessage(role="user", content="hi")])
+CODEX = [
+    ModelInfo("gpt-6.3-astra", "", ("low", "medium", "high", "xhigh", "ultra"), True),
+    ModelInfo("gpt-6.2-sol", "", ("low", "medium", "high")),
+    ModelInfo("gpt-6.1-sol", "", ("low", "medium", "high")),
+]
+CLAUDE = [ModelInfo("opus", "", ()), ModelInfo("sonnet", "", ())]
 
 
 @pytest.mark.parametrize(
-    "message",
+    ("message", "intent"),
     [
-        "Run the test suite and tell me what failed",
-        "What class do I have first on Monday?",
-        "Did the post arrive?",
-        "What is 17 times 23?",
-        "Plan B is to take the bus",
-        "There is an error in my essay's second paragraph",
+        ("What time is it?", "chat"),
+        ("Thanks, that plan sounds good", "chat"),
+        ("Okay, brain dump. I have three things on my mind", "plan"),
+        ("Help me plan my week", "plan"),
+        ("Can you make me a study plan for calculus", "plan"),
+        ("Design a system for offline sync", "design"),
+        ("There is a race condition in the importer", "design"),
+        ("What are people saying about the new phone", "research"),
+        ("x = 3 on the left side", "chat"),
+        ("word " * 300, "plan"),
     ],
 )
-async def test_everyday_words_do_not_hand_over_to_a_specialist(
-    router: ExecutiveRouter, message: str
+def test_wording_decides_the_kind_of_work(message: str, intent: str) -> None:
+    assert routing.intent_of(message) == intent
+
+
+def space(**preferences: str) -> WorkspaceRead:
+    return WorkspaceRead.model_validate(
+        {
+            "id": uuid.uuid4(), "slug": "s", "name": "Study", "kind": "study", "aliases": [],
+            "project": "", "note_folders": [], "guidance": "", "preferences": preferences,
+            "archived": False, "created_at": datetime.now(UTC), "updated_at": datetime.now(UTC),
+        }
+    )  # fmt: skip
+
+
+def test_what_was_said_beats_the_workspace_and_the_workspace_beats_the_policy() -> None:
+    policy = Policy(routes={"plan": Route(provider="codex_cli", effort="medium")})
+    study = space(provider="gemini")
+
+    def who(message: str, **more: object) -> tuple[str, str, bool]:
+        made = routing.decide(intent="plan", policy=policy, address=read(message), **more)  # type: ignore[arg-type]
+        return made.provider, made.effort, made.pinned
+
+    assert who("plan my week") == ("codex_cli", "medium", False)
+    assert who("plan my week", workspace=study) == ("gemini", "medium", True)
+    assert who("plan my week", workspace=study, selected="grok_cli")[0] == "grok_cli"
+    assert who("Claude, with high effort, plan my week", workspace=study) == (
+        "claude_cli",
+        "high",
+        True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("said", "models", "found"),
+    [
+        ("sol", CODEX, "gpt-6.2-sol"),
+        ("6.1 sol", CODEX, "gpt-6.1-sol"),
+        ("gpt-6.3-astra", CODEX, "gpt-6.3-astra"),
+        ("opus", CLAUDE, "opus"),
+        ("opus 5.5", CLAUDE, "claude-opus-5-5"),
+        ("luna", CODEX, None),
+        ("", CODEX, ""),
+    ],
+)
+def test_a_spoken_model_becomes_a_real_one_or_none(
+    said: str, models: list[ModelInfo], found: str | None
 ) -> None:
-    decision = await router.decide(message, enabled=set(ROUTABLE_AGENTS))
-    assert decision.mode != "keyword" and decision.agents == ()
+    assert routing.exact_model(said, models) == found
 
 
-async def test_chat_question_is_answered_directly(router: ExecutiveRouter) -> None:
-    decision = await router.decide("thanks", enabled={"planning", "coding"})
-    assert decision.agents == ()
-    assert decision.mode == "keyword"
+def test_an_effort_a_model_lacks_becomes_the_nearest_that_does_not_cost_more() -> None:
+    assert routing.exact_effort("max", "gpt-6.2-sol", CODEX) == "high"
+    assert routing.exact_effort("xhigh", "gpt-6.3-astra", CODEX) == "xhigh"
+    assert routing.exact_effort("high", "opus", CLAUDE) == ""
 
 
-async def test_function_call_routes_to_named_agent() -> None:
-    provider = FakeProvider(tool_routing={"planning": {"message": "plan it"}})
-    registry = ProviderRegistry(_settings())
-    registry.register("mock", provider)
-    router = ExecutiveRouter(registry)
-
-    decision = await router.decide("I have a lot to do", enabled={"planning", "coding"})
-
-    assert decision.mode == "function_call"
-    assert "planning" in decision.agents
-    assert len(decision.agents) <= 2
+async def test_a_model_the_account_lacks_is_an_answer_not_a_substitute() -> None:
+    registry = ProviderRegistry(Settings())
+    codex = FakeProvider(name="codex_cli")
+    codex.list_models = lambda: _later(CODEX)  # type: ignore[method-assign]
+    registry.register("codex_cli", codex)
+    decision = routing.decide(intent="chat", policy=Policy(), address=read("Ask GPT 9 Sol: hi"))
+    with pytest.raises(ProviderUnavailableError, match="has no model called"):
+        await routing.settle(decision, [], registry)
 
 
-async def test_disabled_agents_are_not_routed_to(router: ExecutiveRouter) -> None:
-    decision = await router.decide("Plan my week", enabled={"coding"})
-    # Keyword match for planning, but planning is disabled.
-    assert "planning" not in decision.agents
+async def _later(models: list[ModelInfo]) -> list[ModelInfo]:
+    return models
+
+
+def _pair(failure: Exception) -> tuple[ProviderRegistry, FakeProvider]:
+    registry = ProviderRegistry(Settings(llm_provider="codex_cli", llm_fallback_provider=""))
+    registry.register("codex_cli", FakeProvider(name="codex_cli", fail_with=failure))
+    other = FakeProvider(["other"], name="claude_cli")
+    registry.register("claude_cli", other)
+    return registry, other
+
+
+async def test_only_a_spent_allowance_hands_over_and_only_to_an_approved_alternate() -> None:
+    spent = RateLimitedError("spent", provider="codex_cli")
+    allowed = Choice("codex_cli", pinned=False, alternates=("claude_cli",))
+
+    registry, other = _pair(spent)
+    with choosing(allowed):
+        assert (await registry.complete(REQUEST)).provider == "claude_cli"
+
+    for failure, choice in (
+        (ProviderUnavailableError("broke", provider="codex_cli"), allowed),
+        (spent, Choice("codex_cli", pinned=False, alternates=())),
+        (spent, Choice("codex_cli", pinned=True, alternates=("claude_cli",))),
+    ):
+        registry, other = _pair(failure)
+        with choosing(choice), pytest.raises(type(failure)):
+            await registry.complete(REQUEST)
+        assert not other.calls
+
+
+async def test_a_missing_sign_in_hands_over() -> None:
+    registry, _ = _pair(NotSetUpError("not signed in", provider="codex_cli"))
+    with choosing(Choice("codex_cli", pinned=False, alternates=("claude_cli",))):
+        assert (await registry.complete(REQUEST)).provider == "claude_cli"
+
+
+async def test_the_chosen_model_is_not_passed_to_someone_else() -> None:
+    registry, other = _pair(RateLimitedError("spent", provider="codex_cli"))
+    with choosing(
+        Choice("codex_cli", "gpt-6.2-sol", "high", pinned=False, alternates=("claude_cli",))
+    ):
+        await registry.complete(REQUEST)
+    assert (other.calls[0].model, other.calls[0].reasoning) == ("", "")
+
+
+async def test_a_second_account_is_never_used_unasked() -> None:
+    settings = Settings(
+        llm_provider="claude_cli", llm_fallback_provider="", claude_profiles=["school=~/x"]
+    )
+    assert list(claude_profile_folders(settings.claude_profiles)) == ["claude_school_cli"]
+    registry = ProviderRegistry(settings)
+    first = RateLimitedError("spent", provider="claude_cli")
+    registry.register("claude_cli", FakeProvider(name="claude_cli", fail_with=first))
+    second = FakeProvider(name="claude_school_cli")
+    registry.register("claude_school_cli", second)
+    with pytest.raises(RateLimitedError):
+        await registry.complete(REQUEST)
+    assert not second.calls
+
+
+async def test_each_claude_account_keeps_its_own_folder() -> None:
+    plain = ClaudeCLIProvider(binary="claude")
+    other = ClaudeCLIProvider(binary="claude", name="claude_school_cli", config_dir="/tmp/school")
+    assert plain.name == "claude_cli" and other.name == "claude_school_cli"
+    assert other.environment.get("CLAUDE_CONFIG_DIR") == "/tmp/school"
+    assert "CLAUDE_CONFIG_DIR" not in plain.environment
+
+
+def test_grok_reports_what_the_quota_tool_says_and_nothing_else() -> None:
+    assert parse_quota("not json") == []
+
+
+async def test_an_expired_reading_stops_nobody() -> None:
+    registry, _ = _pair(RateLimitedError("x", provider="codex_cli"))
+    fine = FakeProvider(["ok"], name="codex_cli")
+    registry.register("codex_cli", fine)
+    past = datetime.now(UTC) - timedelta(minutes=1)
+    registry.note_limits("codex_cli", [LimitWindow("week", "Week", 100, past)])
+    assert (await registry.complete(REQUEST)).text == "ok"
+
+
+async def test_a_message_finds_its_workspace(session: AsyncSession, user_id: uuid.UUID) -> None:
+    await space_service.listed(session, user_id)
+    await space_service.write(
+        session,
+        user_id,
+        WorkspaceWrite(name="Orchard", kind="project", aliases=["the orchard app"]),
+    )
+    spaces = await space_service.listed(session, user_id)
+
+    def where(message: str) -> str:
+        found = space_service.spoken_of(message, spaces)
+        return found.name if found else ""
+
+    assert where("How is Orchard going?") == "Orchard"
+    assert where("in my school workspace, what is due?") == "School"
+    assert where("I walked home from school") == ""
+    with pytest.raises(Exception, match="Unknown provider"):
+        await space_service.write(
+            session, user_id, WorkspaceWrite(name="X", preferences={"provider": "hal"})
+        )

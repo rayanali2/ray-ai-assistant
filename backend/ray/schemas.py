@@ -396,6 +396,7 @@ class ToolInvocationRead(ORMModel):
     decided_at: datetime | None
     names: dict[str, str] = Field(default_factory=dict)
     """What the ids in ``payload`` refer to. Nobody can approve a change to a UUID."""
+    can_always_allow: bool = False
 
 
 class ApprovalDecision(BaseModel):
@@ -603,6 +604,8 @@ class CompanionJob(BaseModel):
     activity: str
     updated_at: datetime
     actions: list[JobAction]
+    conversation_id: uuid.UUID | None = None
+    """Where it was asked for, so it can be opened there."""
 
 
 class CompanionApproval(BaseModel):

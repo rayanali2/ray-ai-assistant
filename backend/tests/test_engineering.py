@@ -1,0 +1,300 @@
+"""Plans, and work that FirstMate or Codevisor does."""
+
+import json
+import uuid
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ray.core import engineering, plans
+from ray.core.jobs import Handler, JobRunner, Outcome, Work
+from ray.db.session import get_sessionmaker
+from ray.integrations import inventory
+from ray.integrations.firstmate import FirstMate
+from ray.services import job_service, task_service
+from ray.services.errors import ServiceError
+from ray.tools.manager import ToolContext, get_manager
+
+
+class Mate:
+    """A FirstMate folder whose commands answer from files a test writes."""
+
+    def __init__(self, root: Path, patch: pytest.MonkeyPatch) -> None:
+        self.root = root
+        (root / "bin").mkdir(parents=True)
+        self.tell(ready=False)
+        self.tasks()
+        self._script(
+            "fm-inbox.sh",
+            """case "$1" in
+ready) cat "$FM_HOME/ready" ;;
+receipts) cat "$FM_HOME/receipts" ;;
+note) cat > /dev/null; echo "$3" >> "$FM_HOME/asked"
+  echo "{\\"id\\": \\"note-$3\\"}"; exit 3 ;;
+esac""",
+        )
+        self._script("fm-fleet-snapshot.sh", 'cat "$FM_HOME/fleet"')
+        self._script("fm-control.sh", 'echo "$1 $2" >> "$FM_HOME/controlled"')
+        patch.setattr(engineering, "FirstMate", lambda: FirstMate(root, root))
+        patch.setattr("ray.tools.work_tools.FirstMate", lambda: FirstMate(root, root))
+        patch.setattr(engineering, "WATCH_SECONDS", 0.02)
+
+    def _script(self, name: str, body: str) -> None:
+        path = self.root / "bin" / name
+        path.write_text(f"#!/bin/sh\n{body}\n")
+        path.chmod(0o755)
+
+    def tell(self, *, ready: bool, reply: str = "", note: str = "") -> None:
+        (self.root / "ready").write_text(
+            json.dumps({"schema": "fm-primary-ready.v1", "can_receive": ready})
+        )
+        (self.root / "receipts").write_text(
+            json.dumps(
+                {
+                    "schema": "fm-inbox-receipts.v1",
+                    "pending": [],
+                    "handled": [{"id": note}] if note else [],
+                    "replies": [{"id": note, "body": reply}] if reply else [],
+                }
+            )
+        )
+
+    def tasks(self, **states: str) -> None:
+        rows = [
+            {"id": name.replace("_", "-"), "current_state": {"state": state, "detail": state},
+             "pr": {"url": f"https://example.com/{name}" if state == "done" else None}}
+            for name, state in states.items()
+        ]  # fmt: skip
+        (self.root / "fleet").write_text(
+            json.dumps({"schema": "fm-fleet-snapshot.v1", "tasks": rows})
+        )
+
+    def lines(self, name: str) -> list[str]:
+        path = self.root / name
+        return path.read_text().splitlines() if path.exists() else []
+
+
+@pytest.fixture
+def mate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mate:
+    return Mate(tmp_path / "firstmate", monkeypatch)
+
+
+async def handed(session: AsyncSession, user_id: uuid.UUID) -> Any:
+    job, _ = await job_service.create(
+        session,
+        user_id,
+        kind="firstmate",
+        title="Add search",
+        request="add search please",
+        key=uuid.uuid4().hex,
+        contract={"project": "demo", "task": "Add search"},
+        external_system="firstmate",
+    )
+    return job
+
+
+def following() -> JobRunner:
+    runner = JobRunner()
+    runner.register("firstmate", Handler(engineering.follow_firstmate, engineering.stop_firstmate))
+    return runner
+
+
+async def reread(job_id: uuid.UUID) -> Any:
+    async with get_sessionmaker()() as own:
+        return await job_service.get(own, job_id)
+
+
+async def test_firstmate_is_asked_once_and_followed_to_the_end(
+    mate: Mate, session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    job = await handed(session, user_id)
+    runner = following()
+    runner.start(job.id)
+    await runner.wait(job.id)
+    after = await reread(job.id)
+    # Saved although FirstMate is not running, and said so rather than called started.
+    assert (after.state, after.evidence["waiting_for"]) == ("needs_you", "firstmate")
+    assert mate.lines("asked") == [f"ray-{job.id}"]
+
+    name = f"ray_{job.id.hex[:8]}"
+    mate.tell(ready=True, note=after.external_id, reply="Made two tasks.")
+    mate.tasks(**{f"{name}_api": "done", f"{name}_ui": "done", "someone_else": "working"})
+    restarted = following()
+    await restarted.tick()
+    await restarted.wait(job.id)
+    after = await reread(job.id)
+    assert (after.state, after.result) == ("done", "Made two tasks.")
+    assert len(after.evidence["pull_requests"]) == 2
+    assert [task["id"] for task in after.evidence["tasks"]] == [
+        f"ray-{job.id.hex[:8]}-api", f"ray-{job.id.hex[:8]}-ui",
+    ]  # fmt: skip
+    assert mate.lines("asked") == [f"ray-{job.id}"], "a restart must not ask twice"
+
+
+async def test_stopping_ray_leaves_firstmates_work_alone_and_cancelling_stops_it(
+    mate: Mate, session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    job = await handed(session, user_id)
+    mate.tell(ready=True)
+    mate.tasks(**{f"ray_{job.id.hex[:8]}_api": "working", "someone_else": "working"})
+    runner = following()
+    runner.start(job.id)
+    while not (await reread(job.id)).external_id:
+        pass
+    await runner.drain()
+    assert (await reread(job.id)).state == "queued"
+    assert mate.lines("controlled") == []
+
+    again = following()
+    await again.tick()
+    await again.act(user_id, job.id, "cancel")
+    assert (await reread(job.id)).state == "cancelled"
+    assert mate.lines("controlled") == [f"ray-{job.id.hex[:8]}-api exit"], "only its own"
+
+
+# -- plans ----------------------------------------------------------------------------
+
+
+def plan(**changes: Any) -> dict[str, object]:
+    tasks = [
+        {"key": "api", "title": "Write the API", "owner": "firstmate", "project": "demo"},
+        {"key": "ui", "title": "Write the page", "owner": "firstmate", "project": "demo",
+         "depends_on": ["api"]},
+        {"key": "name", "title": "Choose a name", "owner": "you"},
+    ]  # fmt: skip
+    return {"title": "Launch the thing", "goals": ["Ship it"], "tasks": tasks, **changes}
+
+
+async def kept(session: AsyncSession, user_id: uuid.UUID, **changes: Any) -> dict[str, Any]:
+    return await plans.save(
+        session, user_id, plans.parse(plan(**changes)), request="so I was thinking…",
+        conversation_id=None, workspace_id=None,
+    )  # fmt: skip
+
+
+async def test_saving_a_plan_starts_nothing_and_keeps_the_words(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    saved = await kept(session, user_id)
+    job = await reread(uuid.UUID(saved["plan"]))
+    assert (job.state, job.request) == ("needs_you", "so I was thinking…")
+    assert await job_service.children(session, job.id) == []
+    assert await task_service.list_tasks(session, user_id) == []
+    with pytest.raises(ServiceError, match="not been approved"):
+        await JobRunner().act(user_id, job.id, "resume")
+
+
+async def test_a_correction_is_a_new_version_of_the_same_plan(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    saved = await kept(session, user_id)
+    changed = await plans.save(
+        session, user_id, plans.parse(plan(constraints=["No new services"])),
+        request="no new services though", conversation_id=None, workspace_id=None,
+        replaces=saved["plan"],
+    )  # fmt: skip
+    job = await reread(uuid.UUID(saved["plan"]))
+    assert (changed["plan"], changed["version"]) == (saved["plan"], 2)
+    assert job.contract["constraints"] == ["No new services"]
+    assert job.evidence["versions"][0]["version"] == 1
+
+
+@pytest.mark.parametrize(
+    ("depends", "why"), [(["nothing"], "No such task"), (["ui"], "wait for each other")]
+)
+def test_a_plan_that_could_never_finish_is_refused(depends: list[str], why: str) -> None:
+    broken = plan()
+    broken["tasks"][0]["depends_on"] = depends  # type: ignore[index]
+    with pytest.raises(ServiceError, match=why):
+        plans.parse(broken)
+
+
+async def test_starting_a_plan_twice_makes_its_tasks_once(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    saved = await kept(session, user_id)
+    plan_id = uuid.UUID(saved["plan"])
+    first = await plans.start(session, user_id, plan_id)
+    assert (await plans.start(session, user_id, plan_id))["started"] == first["started"]
+    (child,) = await job_service.children(session, plan_id)
+    assert child.kind == "firstmate" and child.contract["keys"] == ["api", "ui"]
+    assert [task.title for task in await task_service.list_tasks(session, user_id)] == [
+        "Choose a name"
+    ]
+
+
+async def test_each_task_starts_when_those_before_it_are_done(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    parent, _ = await job_service.create(
+        session, user_id, kind="plan", title="P", request="p", key="p", contract={"started": {}}
+    )
+    for key, after in (("a", []), ("b", []), ("c", ["a", "b"])):
+        await job_service.create(
+            session, user_id, kind="project", title=key, request="", key=key,
+            parent_id=parent.id, contract={"key": key, "depends_on": after, "project": "demo"},
+        )  # fmt: skip
+    order: list[str] = []
+
+    async def work(work: Work) -> Outcome:
+        order.append(work.title)
+        if work.title == "c":
+            assert sorted(work.evidence["after"]) == ["commit-a", "commit-b"]
+        return Outcome("done", "ok", evidence={"commit": f"commit-{work.title}"})
+
+    runner = JobRunner()
+    runner.register("project", Handler(work))
+    runner.register("plan", Handler(lambda job: plans.carry_out(job, runner)))
+    runner.start(parent.id)
+    await runner.wait(parent.id)
+    assert (await reread(parent.id)).state == "done"
+    assert sorted(order[:2]) == ["a", "b"] and order[2:] == ["c"]
+
+
+# -- the tools ------------------------------------------------------------------------
+
+
+async def test_a_plan_changed_after_it_was_shown_does_not_start(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    saved = await kept(session, user_id)
+    context = ToolContext(session=session, user_id=user_id, request="do it")
+    shown = await get_manager().invoke(context, "plans.start", {"plan": saved["plan"]})
+    assert shown.status == "pending_approval" and shown.invocation_id
+    assert "Write the API (FirstMate, in demo)" in str(shown.data["summary"])
+    await plans.save(
+        session, user_id, plans.parse(plan(title="Launch another thing")), request="",
+        conversation_id=None, workspace_id=None, replaces=saved["plan"],
+    )  # fmt: skip
+    result = await get_manager().execute_approved(session, user_id, shown.invocation_id)
+    assert result and not result.ok and "changed after this was shown" in result.error
+
+
+async def test_work_is_not_offered_to_a_firstmate_that_is_not_there(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    asked = await get_manager().invoke(
+        ToolContext(session=session, user_id=user_id),
+        "engineering.delegate",
+        {"title": "x", "project": "demo", "task": "y"},
+    )
+    assert (asked.status, asked.error) == ("failed", "FirstMate is not set up.")
+
+
+def test_the_inventory_gives_names_and_never_how_a_server_is_started(tmp_path: Path) -> None:
+    (tmp_path / ".claude.json").write_text(
+        json.dumps({"mcpServers": {"notes": {"command": "/usr/bin/npx", "args": ["--key", "s3cret"],
+                                              "env": {"TOKEN": "s3cret"}}}})
+    )  # fmt: skip
+    (tmp_path / ".codex").mkdir()
+    (tmp_path / ".codex/config.toml").write_text('[mcp_servers.notes]\nurl = "https://s3cret"\n')
+    skill = tmp_path / ".claude/skills/review"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: review\ndescription: Reads a diff\n---\n")
+    found = inventory.find(home=tmp_path)
+    assert found["servers"] == [{"name": "notes", "runs": "npx", "in": ["Claude Code", "Codex"]}]
+    assert found["skills"] == ["review"]
+    assert "s3cret" not in json.dumps(found)
+    assert "Reads a diff" in json.dumps(inventory.find("diff", tmp_path))

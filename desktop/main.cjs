@@ -236,7 +236,12 @@ async function stop() {
   await run(path.join(repo, "scripts/ray"), ["stop"]);
 }
 
-function openRay() { if (mainWindow) showMain(); else void operation(start); }
+/** Shows Ray as it was left, or at the conversation a job was asked for in. */
+function openRay(conversation = null) {
+  if (!mainWindow) { void operation(start); return; }
+  showMain();
+  if (typeof conversation === "string") void mainWindow.loadURL(`${ORIGIN}/?conversation=${conversation}`).catch((error) => log(`${error.message}\n`));
+}
 
 /** Brings Ray forward and starts listening there. The microphone belongs to its window. */
 function talk() {
@@ -255,7 +260,7 @@ function buildMenus() {
 
 function menuItems() {
   return [
-    { label: "Show Ray", click: openRay },
+    { label: "Show Ray", click: () => openRay() },
     { label: "Companion", submenu: companion?.menu() ?? [] },
     { type: "separator" },
     { label: "Start services", click: () => operation(start) },
@@ -277,7 +282,7 @@ else {
     const image = nativeImage.createFromDataURL("data:image/png;base64," + fs.readFileSync(resource("icon.png")).toString("base64")).resize({ width: 18, height: 18 });
     tray = new Tray(image);
     tray.setToolTip("Ray — personal AI assistant");
-    tray.on("click", openRay);
+    tray.on("click", () => openRay());
     companion = createCompanion({ origin: ORIGIN, saved: config.companion, save: (value) => saveConfig({ companion: value }), openRay, talk, log, changed: () => { if (companion && !quitting) buildMenus(); } });
     buildMenus();
     ipcMain.on("ray:setup-ready", (event) => { if (event.sender === controlWindow?.webContents) publish(); });

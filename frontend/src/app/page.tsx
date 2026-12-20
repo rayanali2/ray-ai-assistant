@@ -10,18 +10,20 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export default async function HomePage() {
+export default async function HomePage({ searchParams }: { searchParams: Promise<{ conversation?: string | string[] }> }) {
+  const { conversation: wanted } = await searchParams;
+  const named = typeof wanted === "string" ? wanted : undefined;
   const [health, dashboard, conversation] = await Promise.all([
     getHealth(),
     safeDashboard(),
-    getRecentConversation(),
+    getRecentConversation(named),
   ]);
 
   if (dashboard === null) return <BackendUnavailable health={health} />;
 
   return (
     <DashboardProvider health={health} user={dashboard.user}>
-      <Stage restored={conversation} />
+      <Stage key={named} restored={conversation} reading={named !== undefined && conversation !== null} />
     </DashboardProvider>
   );
 }

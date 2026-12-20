@@ -8,9 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ray.core.jobs import get_runner
 from ray.db.session import get_session
 from ray.domain.work import JobAction, Policy
-from ray.schemas import CompanionRead, JobRead
+from ray.schemas import CompanionRead, JobRead, WorkspaceRead, WorkspaceWrite
 from ray.security.auth import get_current_user_id
-from ray.services import companion_service, job_service, policy_service
+from ray.services import companion_service, job_service, policy_service, space_service
 from ray.services.errors import ServiceError
 
 router = APIRouter(tags=["work"])
@@ -63,9 +63,40 @@ async def act_on_job(
         raise _refused(exc) from exc
 
 
+@router.get("/workspaces", response_model=list[WorkspaceRead])
+async def list_workspaces(
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_session),
+) -> list[WorkspaceRead]:
+    return await space_service.listed(session, user_id)
+
+
+@router.put("/workspaces", response_model=WorkspaceRead)
+async def write_workspace(
+    workspace: WorkspaceWrite,
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_session),
+) -> WorkspaceRead:
+    """Make a workspace, or replace the one with the same name."""
+    try:
+        return await space_service.write(session, user_id, workspace)
+    except ServiceError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+
+
+@router.delete("/workspaces/{workspace_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def archive_workspace(
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    """Hide it. Its conversations and jobs stay."""
+    await space_service.archive(session, user_id, workspace_id)
+
+
 @router.post("/system/drain", status_code=status.HTTP_202_ACCEPTED)
 async def drain(_: uuid.UUID = Depends(get_current_user_id)) -> dict[str, int]:
-    """Suspend running work before a restart. Called by ``scripts/ray release``."""
+    """Suspend running work before a restart. Called by ``scripts/ray-release``."""
     held = len(get_runner().running)
     await get_runner().drain()
     return {"suspended": held}

@@ -92,7 +92,7 @@ function ApprovalItem({
         <button type="button" className="button button-quiet" disabled={busy} onClick={() => onDecide(id, "reject")}>
           Reject
         </button>
-        {item.side_effect && !item.tool_name.startsWith("providers.") && (
+        {item.side_effect && item.can_always_allow && (
           <button type="button" className="text-button" disabled={busy} onClick={() => onDecide(id, "approve", true)}>
             Always allow
           </button>

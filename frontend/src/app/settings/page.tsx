@@ -22,6 +22,8 @@ import { listPermissions, listTools, MODES, updatePermission, type PermissionMod
 import { exportData, getDiagnostics, type Diagnostics } from "@/lib/system";
 import { getCurrentUser, updateCurrentUser, type User, type UserUpdate } from "@/lib/user";
 
+import { PolicyPanel } from "./policy-panel";
+
 const PROVIDER_LABELS: Record<string, string> = {
   github: "GitHub",
   local: "Local",
@@ -240,6 +242,8 @@ export default function SettingsPage() {
           </form>
         )}
       </Panel>
+
+      <PolicyPanel />
 
       <Panel title="Diagnostics" badge={diagnostics ? <Count value={diagnostics.suggestions.length} /> : undefined}>
         {diagnostics === null ? (

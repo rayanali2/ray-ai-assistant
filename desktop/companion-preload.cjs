@@ -8,7 +8,7 @@ const listen = (channel) => (callback) => {
 contextBridge.exposeInMainWorld("rayCompanion", {
   ready: () => ask({ type: "ready" }),
   talk: () => ask({ type: "talk" }),
-  open: () => ask({ type: "open" }),
+  open: (id) => ask({ type: "open", id }),
   retry: () => ask({ type: "retry" }),
   checkLimits: () => ask({ type: "limits" }),
   inside: (inside) => ask({ type: "inside", inside }),

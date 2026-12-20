@@ -26,7 +26,11 @@ async def list_approvals(
     session: AsyncSession = Depends(get_session),
 ) -> list[ToolInvocationRead]:
     """All pending approvals for the user."""
-    return await tool_service.list_pending(session, user_id)
+    pending = await tool_service.list_pending(session, user_id)
+    for item in pending:
+        tool = get_manager().get(item.tool_name)
+        item.can_always_allow = tool is not None and tool.standing_allow_eligible
+    return pending
 
 
 @router.post("/{invocation_id}/approve", response_model=ApprovalOutcome)
@@ -49,6 +53,11 @@ async def approve_invocation(
     if tool is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Tool no longer registered.")
 
+    if decision.always_allow and not tool.standing_allow_eligible:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, f"{tool.name!r} always asks first and was not run."
+        )
+
     result = await manager.execute_approved(session, user_id, invocation_id)
     if result is None:
         raise HTTPException(
@@ -63,11 +72,6 @@ async def approve_invocation(
         )
 
     if decision.always_allow:
-        if not tool.standing_allow_eligible:
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST,
-                f"{tool.name!r} writes outside Ray and cannot be auto-approved.",
-            )
         await tool_service.set_permission(session, user_id, tool.name, PermissionMode.ALWAYS_ALLOW)
         await session.commit()
 

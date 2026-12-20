@@ -247,7 +247,10 @@ async def test_a_failing_check_is_said_plainly(place: Place) -> None:
 @real
 async def test_checks_have_no_network_and_no_sign_in(place: Place) -> None:
     reach = "! /usr/bin/nc -z -w 2 1.1.1.1 443"
-    hidden = f"! ls '{Path.home()}' && ! cat '{place.root}/agent.sh' && ! env | grep -v RAY_ISOLATED | grep RAY_"
+    hidden = (
+        f"! ls '{Path.home()}' && ! cat '{place.root}/agent.sh' "
+        "&& ! env | grep -v RAY_ISOLATED | grep RAY_"
+    )
     after = await place.run(await place.add(checks=[reach, hidden]))
     assert (after.state, after.activity.endswith("2 checks passed.")) == ("done", True)
 
@@ -398,7 +401,7 @@ async def test_a_secret_in_the_change_holds_it_back(place: Place) -> None:
     job = await place.add()
     after = await place.run(job)
     assert after.state == "needs_you"
-    assert after.evidence["held_back"] == ["access token"]
+    assert after.evidence["held_back"] == ["GitHub token"]
     assert place.branches() == ["main"]
     assert SECRET not in after.model_dump_json()
     assert SECRET in (place.folder(job).checkout / "settings.ini").read_text(), "kept to look at"
@@ -689,7 +692,7 @@ async def test_the_same_task_is_queued_once(place: Place, asking: AsyncSession) 
 
 
 async def test_a_task_with_a_secret_is_not_queued(place: Place) -> None:
-    with pytest.raises(ServiceError, match="access token") as refused:
+    with pytest.raises(ServiceError, match="GitHub token") as refused:
         await place.add(f"use {SECRET}")
     assert SECRET not in str(refused.value)
 

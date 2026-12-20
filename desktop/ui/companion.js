@@ -153,8 +153,9 @@ function job(item) {
     item.activity && h("p", { class: "activity", title: item.activity }, item.activity),
     item.acting ? h("p", { class: "notice quiet" }, mark("queued"), DOING[item.acting])
     : asking ? confirmation(item, { title: "Cancel this job?", means: view.cancelConsequence, yes: "Cancel the job", no: "Keep it", kind: "grave", act: () => ray.job(item.id, "cancel", true) })
-    : item.actions.length > 0 && h("div", { class: "buttons" }, item.actions.map((action) =>
-      button(VERBS[action], action === "cancel" ? `ask:${item.id}` : `${action}:${item.id}`, () => (action === "cancel" ? ask(item.id) : ray.job(item.id, action, false)), "", locked()))));
+    : (item.actions.length > 0 || item.opens) && h("div", { class: "buttons" }, item.actions.map((action) =>
+      button(VERBS[action], action === "cancel" ? `ask:${item.id}` : `${action}:${item.id}`, () => (action === "cancel" ? ask(item.id) : ray.job(item.id, action, false)), "", locked())),
+      item.opens && button("Open", `open:${item.id}`, () => { ray.open(item.id); go("dot"); })));
 }
 
 function allowance(name, item) {

@@ -50,7 +50,7 @@ function readPayload(value) {
     accounts: rows(value.accounts, (item) => line(item.name) && ACCOUNT_STATES[item.state]
       ? { name: line(item.name, 60), label: line(item.label, 60) || line(item.name, 60), state: item.state, short: readLimit(item.short), week: readLimit(item.week) } : null),
     jobs: rows(value.jobs, (item) => ID.test(item.id) && STATES.includes(item.state)
-      ? { id: item.id, title: line(item.title) || "Untitled job", provider: line(item.provider, 60), state: item.state, activity: line(item.activity), updatedAt: when(item.updated_at), actions: ACTIONS.filter((action) => Array.isArray(item.actions) && item.actions.includes(action)) } : null),
+      ? { id: item.id, title: line(item.title) || "Untitled job", provider: line(item.provider, 60), state: item.state, activity: line(item.activity), updatedAt: when(item.updated_at), actions: ACTIONS.filter((action) => Array.isArray(item.actions) && item.actions.includes(action)), conversation: ID.test(item.conversation_id) ? item.conversation_id : null } : null),
     approvals: rows(value.approvals, (item) => ID.test(item.id)
       ? { id: item.id, summary: line(item.summary) || "A request", consequence: line(item.consequence, 400) || "Open Ray to read exactly what it would do.", createdAt: when(item.created_at) } : null),
     workspace: line(value.workspace, 60),
@@ -117,7 +117,7 @@ function viewOf({ snapshot = null, fetchedAt = null, failure = null, acting = {}
   const signal = signalOf(snapshot, failure);
   const stale = Boolean(failure) || fetchedAt === null || now - fetchedAt > STALE_AFTER;
   const approvals = (snapshot?.approvals ?? []).map((item) => ({ id: item.id, summary: item.summary, consequence: item.consequence, age: `Asked ${ago(item.createdAt, now)}`, acting: acting[item.id] ?? null }));
-  const jobs = (snapshot?.jobs ?? []).map((job) => ({ id: job.id, title: job.title, provider: job.provider, state: job.state, word: STATE_WORDS[job.state], activity: job.activity, age: ago(job.updatedAt, now), actions: job.actions, acting: acting[job.id] ?? null }));
+  const jobs = (snapshot?.jobs ?? []).map((job) => ({ id: job.id, title: job.title, provider: job.provider, state: job.state, word: STATE_WORDS[job.state], activity: job.activity, age: ago(job.updatedAt, now), actions: job.actions, opens: job.conversation !== null, acting: acting[job.id] ?? null }));
   const accounts = (snapshot?.accounts ?? []).map((account) => {
     const short = allowance(account.short, now, locale);
     const week = allowance(account.week, now, locale);
@@ -210,7 +210,8 @@ function readMessage(value) {
   const number = (item) => Number.isFinite(item) && Math.abs(item) < 100_000;
   const flag = (item) => typeof item === "boolean";
   switch (type) {
-    case "ready": case "talk": case "open": case "retry": case "limits": return { type };
+    case "ready": case "talk": case "retry": case "limits": return { type };
+    case "open": return typeof value.id === "string" && ID.test(value.id) ? { type, id: value.id } : { type };
     case "inside": return flag(value.inside) ? { type, inside: value.inside } : null;
     case "expanded": return flag(value.expanded) ? { type, expanded: value.expanded } : null;
     case "menu": return number(value.x) && number(value.y) ? { type, x: Math.round(value.x), y: Math.round(value.y) } : null;

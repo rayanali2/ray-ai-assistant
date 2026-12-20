@@ -2,17 +2,19 @@ import Link from "next/link";
 
 import { DashboardProvider } from "@/components/dashboard-context";
 import { PageHeader } from "@/components/page-header";
-import { getDashboard, getHealth, getWorkflows } from "@/lib/api";
+import { getDashboard, getHealth, getJobs, getWorkflows } from "@/lib/api";
 
+import { JobsView } from "./jobs-view";
 import { WorkflowsView } from "./workflows-view";
 
 export const dynamic = "force-dynamic";
 
 export default async function WorkflowsPage() {
-  const [health, dashboard, workflows] = await Promise.all([
+  const [health, dashboard, workflows, jobs] = await Promise.all([
     getHealth(),
     getDashboard().catch(() => null),
     getWorkflows().catch(() => []),
+    getJobs().catch(() => []),
   ]);
 
   if (dashboard === null) {
@@ -23,6 +25,7 @@ export default async function WorkflowsPage() {
     <DashboardProvider health={health} user={dashboard.user}>
       <main className="mx-auto max-w-5xl p-6">
         <PageHeader title="Workflows" />
+        <JobsView jobs={jobs} />
         <WorkflowsView workflows={workflows} />
       </main>
     </DashboardProvider>

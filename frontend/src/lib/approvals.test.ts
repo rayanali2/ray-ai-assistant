@@ -3,9 +3,16 @@ import { describeOutcome, describeRequest } from "./approvals";
 
 describe("approval wording", () => {
   it("says who would change which project, and the task", () => {
-    expect(describeRequest("providers.change_project", { project: "Demo", task: "Fix it", provider: "codex_cli" })).toEqual({
+    expect(describeRequest("providers.change_project", { project: "Demo", task: "Fix it", provider: "codex_cli", route: { model: "gpt-x", effort: "high", reason: "You asked for ChatGPT." } })).toEqual({
       title: "Let ChatGPT change Demo on a new branch?",
-      details: [["Task", "Fix it"]],
+      details: [["Task", "Fix it"], ["By", "ChatGPT (gpt-x, high effort). You asked for ChatGPT."]],
+    });
+    expect(describeRequest("ray.repair", { provider: "claude_waterloo_cli", task: "x" }).title).toBe("Let Claude (Waterloo) work on Ray in a separate copy?");
+  });
+  it("shows each task of a plan on its own line", () => {
+    expect(describeRequest("plans.start", { plan: "id", title: "Launch", tasks: ["Write it", "Test it"] })).toEqual({
+      title: "Start “Launch”?",
+      details: [["Title", "Launch"], ["Tasks", "Write it\nTest it"]],
     });
   });
   it("hides no value of any other tool", () => {
@@ -27,14 +34,10 @@ describe("approval wording", () => {
 });
 
 describe("approval outcome", () => {
-  it("says where a change is, and that it is not merged", () => {
-    const text = describeOutcome({ invocation: { result: { answer: "Done it.", branch: "ray/x", folder: "/tmp/x" } } });
-    expect(text).toContain("Done it.");
-    expect(text).toContain("`ray/x`");
-    expect(text).toContain("Nothing is committed or merged");
-  });
-  it("admits when nothing changed", () => {
-    expect(describeOutcome({ invocation: { result: { answer: "No need." } } })).toContain("No files were changed");
+  it("says that background work has only started", () => {
+    const text = describeOutcome({ message: "That's done.", invocation: { result: { job: "1", title: "Fix it", state: "running" } } });
+    expect(text).toContain("Started “Fix it”");
+    expect(text).not.toContain("done");
   });
   it("uses the server's message for every other tool", () => {
     expect(describeOutcome({ message: "Task created ran successfully.", invocation: { result: {} } })).toBe("Task created ran successfully.");

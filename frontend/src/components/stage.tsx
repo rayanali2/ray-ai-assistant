@@ -42,14 +42,14 @@ const FLOW: Record<ProviderActivity["phase"], OrbitNode["flow"]> = {
  *
  * Voice and text converge on the same chat state, so nothing here asks which one it was.
  */
-export function Stage({ restored }: { restored: RestoredConversation | null }) {
+export function Stage({ restored, reading = false }: { restored: RestoredConversation | null; reading?: boolean }) {
   const chat = useChat(restored ?? undefined);
   const { health, user, approvals, refreshApprovals, delegate, outcome, setOutcome } = useDashboard();
   const accounts = useProviders();
   const anchor = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [typing, setTyping] = useState(false);
-  const [sheet, setSheet] = useState<"conversation" | "usage" | null>(null);
+  const [sheet, setSheet] = useState<"conversation" | "usage" | null>(reading ? "conversation" : null);
   const [menu, setMenu] = useState(false);
 
   // A request left unanswered steps back when the next question is asked, so it never
@@ -286,7 +286,9 @@ function orbitNodes(
     flow: busy && notes.length > 0 ? "done" : undefined,
     hint: notesReady ? "Connected" : "Not set up",
   });
-  return nodes.sort((a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name));
+  // A second account with the same vendor sits next to the first.
+  const place = (name: string) => ORDER.indexOf(name.startsWith("claude_") ? "claude_cli" : name);
+  return nodes.sort((a, b) => place(a.name) - place(b.name));
 }
 
 function Words({ chat, heard, state, name, outcome, problem }: {

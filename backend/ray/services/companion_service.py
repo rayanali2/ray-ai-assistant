@@ -12,7 +12,13 @@ from ray.schemas import (
     CompanionJob,
     CompanionRead,
 )
-from ray.services import job_service, policy_service, provider_service, tool_service
+from ray.services import (
+    job_service,
+    policy_service,
+    provider_service,
+    space_service,
+    tool_service,
+)
 
 
 def _words(tool: str) -> str:
@@ -28,6 +34,29 @@ def describe(tool: str, payload: dict[str, object]) -> tuple[str, str]:
         return (
             f"{who} wants to change {project}",
             "Works in a separate copy on a new branch. Your files and main are not touched.",
+        )
+    if tool == "plans.start":
+        tasks = payload.get("tasks")
+        count = len(tasks) if isinstance(tasks, list) else 0
+        return (
+            f"Start the plan “{payload.get('title')}”",
+            f"Begins its {count} tasks. Coding ones work on branches of their own.",
+        )
+    if tool == "engineering.start_firstmate":
+        return (
+            "Start FirstMate",
+            "Runs it in the background on your Claude subscription. It also goes on with its "
+            "own unfinished tasks.",
+        )
+    if tool == "night.add":
+        return (
+            f"Let a task in {project} run unattended",
+            "It waits until an allowance is about to expire, and works on a branch of its own.",
+        )
+    if tool == "engineering.delegate" and payload.get("to") == "codevisor":
+        return (
+            f"Codevisor wants to start work on {project or 'a project'}",
+            "One agent works in a separate copy. Nothing is merged.",
         )
     if tool == "engineering.delegate":
         return (
@@ -90,8 +119,10 @@ async def read(session: AsyncSession, user_id: uuid.UUID) -> CompanionRead:
                 activity=job.activity,
                 updated_at=job.updated_at,
                 actions=job_service.actions(job),
+                conversation_id=job.conversation_id,
             )
             for job in jobs
         ],
         approvals=approvals,
+        workspace=await space_service.latest(session, user_id),
     )

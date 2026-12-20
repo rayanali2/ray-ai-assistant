@@ -235,7 +235,7 @@ function createCompanion({ origin, saved, save, openRay, talk, log, changed }) {
         if (message.type === "nudge" || message.done) save(prefs);
         break;
       case "menu": Menu.buildFromTemplate(menu()).popup({ window: win, x: message.x, y: message.y }); break;
-      case "open": openRay(); break;
+      case "open": openRay(state.snapshot?.jobs.find((job) => job.id === message.id)?.conversation ?? null); break;
       case "talk": talk(); break;
       case "retry": await refresh(); break;
       case "limits": await checkLimits(); break;

@@ -88,6 +88,11 @@ const MARKS: Record<string, ComponentType> = {
   notes: () => <NotebookText strokeWidth={1.5} />,
 };
 
+/** Another account with a vendor carries that vendor's mark. */
+function markOf(name: string): ComponentType | undefined {
+  return MARKS[name] ?? (name.startsWith("claude_") ? Claude : undefined);
+}
+
 export interface OrbitNode {
   name: string;
   label: string;
@@ -204,7 +209,7 @@ export function AiOrchestrationOrbit({
         </svg>
       )}
       {w > 0 && placed.map((node) => {
-        const Mark = MARKS[node.name] ?? Ollama;
+        const Mark = markOf(node.name) ?? Ollama;
         const low = node.remaining !== null && node.remaining <= 10;
         return (
           <button

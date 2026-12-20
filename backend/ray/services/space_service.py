@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ray.db.models import Conversation, Job, Workspace
+from ray.db.models import Conversation, Job, Message, Workspace
 from ray.llm.catalog import BY_NAME
 from ray.schemas import WorkspaceRead, WorkspaceWrite
 from ray.services import workspace_service
@@ -127,6 +127,20 @@ async def of_conversation(
         .where(Conversation.id == conversation_id, Workspace.user_id == user_id)
     )
     return WorkspaceRead.model_validate(row) if row and not row.archived else None
+
+
+async def latest(session: AsyncSession, user_id: uuid.UUID) -> str:
+    """The name of the workspace the person last spoke in. Empty if it was in none."""
+    stmt = (
+        select(Workspace.name)
+        .select_from(Message)
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .outerjoin(Workspace, Conversation.workspace_id == Workspace.id)
+        .where(Conversation.user_id == user_id)
+        .order_by(Message.created_at.desc())
+        .limit(1)
+    )
+    return await session.scalar(stmt) or ""
 
 
 async def move(
