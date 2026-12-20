@@ -1,6 +1,8 @@
 """Plans, and work that FirstMate or Codevisor does."""
 
+import asyncio
 import json
+import subprocess
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -366,3 +368,35 @@ async def test_codevisor_is_told_which_agent(
         {"to": "codevisor", "title": "t", "project": "quote-box", "task": "x", "agent": "Grok"},
     )
     assert shown["harness"] == harness
+
+
+def _git_repo(path: Path, remote: str) -> None:
+    for step in (["init", "-q"], ["remote", "add", "origin", remote]):
+        subprocess.run(["git", "-C", str(path), *step], check=True)
+
+
+async def test_firstmate_is_given_the_projects_folder_and_remote(
+    mate: Mate, tmp_path: Path, session: AsyncSession, user_id: uuid.UUID, monkeypatch
+) -> None:
+    repo = tmp_path / "repos" / "demo"
+    repo.mkdir(parents=True)
+    await asyncio.to_thread(_git_repo, repo, "https://example.com/demo.git")
+    monkeypatch.setattr(
+        "ray.services.workspace_service.projects", lambda settings=None: {"demo": repo}
+    )
+    mate.tell(ready=True)
+    ctx = ToolContext(session=session, user_id=user_id, request="inspect demo, two workers")
+    shown = await work_tools._prepare_delegate(
+        ctx,
+        {"to": "firstmate", "title": "Look", "project": "demo", "task": "Two workers, read only"},
+    )
+    assert shown["project_path"] == str(repo.resolve())
+    assert shown["remote"] == "https://example.com/demo.git"
+    job, _ = await job_service.create(
+        session, user_id, kind="firstmate", title="Look", request="inspect demo", key="k1",
+        contract={k: shown[k] for k in ("project", "project_path", "remote", "task")},
+        external_system="firstmate",
+    )  # fmt: skip
+    brief = engineering.firstmate_brief(Work(job, False))
+    assert str(repo.resolve()) in brief and "https://example.com/demo.git" in brief
+    assert "Two workers, read only" in brief and "Do not ask for the location" in brief

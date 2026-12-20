@@ -35,6 +35,16 @@ def firstmate_brief(work: Work) -> str:
     contract = work.contract
     tasks = contract.get("tasks")
     parts = [f"Request from Ray: {work.title}", f"Project: {contract.get('project') or 'not set'}"]
+    if contract.get("project_path"):
+        remote = contract.get("remote")
+        parts.append(
+            f"Where it is: {contract['project_path']} on this Mac, a git repository"
+            + (f" with origin {remote}" if remote else " with no remote")
+            + ". If it is not one of your registered projects yet, add it from there by your "
+            "project-management procedure, as local-only unless you have a reason to choose "
+            "otherwise, and then do this. Do not ask for the location: this is it. The owner "
+            "approved this work in that one project, which includes registering it."
+        )
     if contract.get("task"):
         parts.append(str(contract["task"]))
     if isinstance(tasks, list) and tasks:

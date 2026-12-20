@@ -180,7 +180,17 @@ async def start_job(
         key=job_service.request_key(str(ctx.invocation_id or uuid.uuid4())),
         contract={
             key: arguments[key]
-            for key in ("project", "task", "acceptance", "constraints", "errors", "base", "harness")
+            for key in (
+                "project",
+                "project_path",
+                "remote",
+                "task",
+                "acceptance",
+                "constraints",
+                "errors",
+                "base",
+                "harness",
+            )
             if arguments.get(key)
         },
         route=route if isinstance(route, dict) else {},

@@ -5,6 +5,7 @@ anything outside Ray, is shown first.
 """
 
 import asyncio
+import contextlib
 import uuid
 from datetime import datetime
 from typing import Any, cast
@@ -192,6 +193,15 @@ async def _engineering(_: ToolContext, __: Args) -> Args:
     return report
 
 
+async def _project_place(name: str) -> dict[str, str]:
+    """The project's own folder and git remote, so that whoever gets the work needs no guess."""
+    path = await asyncio.to_thread(workspace_service.find, name)
+    remote = ""
+    with contextlib.suppress(ServiceError):
+        remote = (await workspace_service.git_output(path, "remote", "get-url", "origin")).strip()
+    return {"project": path.name, "path": str(path), "remote": remote}
+
+
 async def _prepare_delegate(ctx: ToolContext, arguments: Args) -> Args:
     to = _text(arguments, "to") or "firstmate"
     if to not in ("firstmate", "codevisor"):
@@ -213,10 +223,17 @@ async def _prepare_delegate(ctx: ToolContext, arguments: Args) -> Args:
         if not harness:
             raise ServiceError(f"Codevisor has no agent for {label_for(provider)}.")
         note = f"{label_for(provider)} does it, in a worktree of its own."
+    project = _text(arguments, "project", need=True)
+    if to == "firstmate":
+        where = await _project_place(project)
+    else:  # Codevisor has its own list of projects, and finds the name in it.
+        where = {"project": project, "path": "", "remote": ""}
     return {
         "to": to,
         "title": _text(arguments, "title", need=True)[:120],
-        "project": _text(arguments, "project", need=True),
+        "project": where["project"],
+        "project_path": where["path"],
+        "remote": where["remote"],
         "task": _text(arguments, "task", need=True),
         "acceptance": arguments.get("acceptance") or [],
         "constraints": arguments.get("constraints") or [],

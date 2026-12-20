@@ -71,6 +71,11 @@ async def _git(directory: Path, *arguments: str) -> str:
     return output.decode(errors="replace")
 
 
+async def git_output(directory: Path, *arguments: str) -> str:
+    """What a read-only git command prints, for callers outside this module."""
+    return await _git(directory, *arguments)
+
+
 @asynccontextmanager
 async def reading(repository: Path) -> AsyncIterator[Path]:
     """A throwaway checkout of the latest commit."""
