@@ -22,6 +22,14 @@ from ray.llm.registry import Degradation, ProviderRegistry
 from ray.tools.types import ToolResult
 
 MAX_TOOL_ROUNDS = 3
+# A long message usually asks for several things, and some of them need approval. A short
+# one that needs approval is finished once it is asked for, without another model call.
+LONG_WORDS, LONG_ROUNDS = 25, 8
+_WAITING = (
+    "\n\nThis waits for {}'s approval, so it is not done yet. They are being told, so do not "
+    "repeat it or ask for it again. Go on with whatever else was asked for, one tool at a "
+    "time. When nothing is left, say briefly what else you did or found."
+)
 _HONEST = (
     "\n\n## What you may say you did\n\n"
     "Only a tool changes anything. Never say something is done, saved, recorded, sent or "
@@ -32,6 +40,10 @@ _ALREADY = (
     "You already have the result of {} with those arguments, above. Use it: answer, or call "
     "the tool that does what was asked."
 )
+
+
+def _listed(things: list[str]) -> str:
+    return f"{'; '.join(things[:-1])}; and {things[-1]}" if len(things) > 1 else things[0]
 
 
 @dataclass
@@ -96,8 +108,11 @@ class ToolUsingAgent(Agent, ABC):
 
         answer = ""
         made: set[str] = set()
-        for round_number in range(MAX_TOOL_ROUNDS + 1):
-            last_round = round_number == MAX_TOOL_ROUNDS
+        waiting: list[str] = []
+        long = len(ctx.message.split()) > LONG_WORDS
+        rounds = LONG_ROUNDS if long else MAX_TOOL_ROUNDS
+        for round_number in range(rounds + 1):
+            last_round = round_number == rounds
             request = CompletionRequest(
                 messages=[
                     *ctx.history,
@@ -131,17 +146,21 @@ class ToolUsingAgent(Agent, ABC):
                     continue
                 made.add(same)
                 result = await ctx.tools.call(call.name, call.arguments, allowed=allowed)
-                conversation.append(
-                    LLMMessage(role="user", content=self._render_tool_result(result))
-                )
+                rendered = self._render_tool_result(result)
                 if result.status == "pending_approval":
-                    summary = str(result.data.get("summary", call.name))
-                    content = f"I need your approval to {summary[:1].lower()}{summary[1:]}."
-                    yield AgentToken(text=content)
-                    answer += content
-                    yield AgentFinished(content=answer, speech_text=to_speech(content))
-                    return
+                    rendered += _WAITING.format(ctx.user_name)
+                    summary = str(result.data.get("summary", call.name)).rstrip(".")
+                    waiting.append(f"{summary[:1].lower()}{summary[1:]}")
+                conversation.append(LLMMessage(role="user", content=rendered))
+            if waiting and not long:
+                break
 
+        if waiting:
+            content = f"I need your approval to {_listed(waiting)}."
+            if answer.strip():
+                content = f"\n\n{content}"
+            yield AgentToken(text=content)
+            answer += content
         yield AgentFinished(content=answer, speech_text=to_speech(answer))
 
     @property

@@ -2,17 +2,20 @@
 
 import json
 import uuid
+from collections.abc import AsyncIterator
 
 import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ray.agents.base import AgentContext, AgentFinished, AgentToken
+from ray.agents.executive import ExecutiveAgent
 from ray.agents.planning import PlanningAgent
 from ray.agents.research import ResearchAgent
 from ray.config import get_settings
 from ray.domain.enums import Modality
 from ray.integrations.knowledge import NotionAdapter
+from ray.llm.base import Chunk, CompletionRequest, ToolCall
 from ray.llm.registry import ProviderRegistry
 from ray.schemas import TaskCreate
 from ray.services import integration_service, task_service, tool_service
@@ -145,3 +148,50 @@ async def test_an_approval_names_the_task_it_would_change(
     assert done.status_code == 200
     changed = done.json()["invocation"]["result"]["task"]
     assert (changed["title"], changed["status"]) == ("Buy milk", "done")
+
+
+class _Scripted(FakeProvider):
+    """Makes the given calls in order, then answers."""
+
+    def __init__(self, calls: list[tuple[str, dict[str, object]]], answer: str) -> None:
+        super().__init__([answer])
+        self._script = list(calls)
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[Chunk]:
+        if self._script and request.tools:
+            self.calls.append(request)
+            name, arguments = self._script.pop(0)
+            yield Chunk(is_final=True, tool_calls=(ToolCall(name=name, arguments=arguments),))
+            return
+        async for chunk in super().stream(request):
+            yield chunk
+
+
+async def test_a_brain_dump_goes_on_past_the_first_approval(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    provider = _Scripted(
+        [
+            ("tasks.create", {"title": "Finish the problem set"}),
+            ("tasks.create", {"title": "Email the housing office"}),
+            ("tasks.list", {}),
+        ],
+        "You have nothing else due.",
+    )
+    registry = ProviderRegistry(_settings())
+    registry.register("mock", provider)
+    ctx = AgentContext(
+        user_id=user_id,
+        user_name="Test User",
+        message="A few things on my mind. I need to finish the problem set by Tuesday, and I "
+        "should email the housing office about the lease. Add both, then tell me what else is due.",
+        tools=AgentToolbox(get_manager(), ToolContext(session=session, user_id=user_id)),
+    )
+
+    text, tools = await _run_agent(ExecutiveAgent(registry), ctx)
+
+    assert tools == ["tasks.create", "tasks.create", "tasks.list"]
+    assert len(await tool_service.list_pending(session, user_id)) == 2
+    assert "Finish the problem set" in text and "Email the housing office" in text
+    assert text.startswith("You have nothing else due.")
+    assert not await task_service.list_tasks(session, user_id)
