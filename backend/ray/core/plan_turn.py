@@ -18,6 +18,10 @@ def command(message: str) -> tuple[str, dict[str, object]] | None:
         r"(?:show(?: me)?|what(?:'s| is) (?:the )?status of|status of) "
         r"(?:my |the |our )?(?:latest |saved )?plan",
         words,
+    ) or re.fullmatch(
+        r"(?:and |so |okay,? |ok,? )?where (?:can i (?:find|see)|is|do i find) (?:the |my |that )?"
+        r"plan(?: (?:you|that you) (?:just )?(?:made|saved|created|wrote))?",
+        words,
     ):
         return "plans.show", {}
     action = re.fullmatch(r"(approve|start) (?:it|(?:the |my |this )?plan)", words)
@@ -40,11 +44,11 @@ _SAVE_REQUEST = re.compile(
     r"|\bturn (?:that|this|it) into a plan\b",
     re.I,
 )
+# Only Ray claiming that it did the saving, now. "It is in your Planner" is not a claim.
 _RECEIPT = re.compile(
-    r"\b(?:saved(?! (?:plan|version)\b)|stored|persisted|recorded|filed|logged|"
-    r"(?:have|has|just|i|ve) saved|save (?:was |is )?(?:successful|complete)|"
-    r"(?:added|updated|created|put|kept) [^.!?\n]{0,60}(?:plan|planner)|"
-    r"written to|in (?:your |the )?planner|on file|on record)\b",
+    r"\bi(?:'ve| have)? (?:just |now )?(?:saved|stored|recorded|created|made|put|added|filed"
+    r"|logged|updated|written)\b[^.!?\n]{0,60}\b(?:plan|planner)\b"
+    r"|\bplan (?:is|was|has been) (?:now )?(?:saved|stored|created|recorded|updated)\b",
     re.I,
 )
 
@@ -104,7 +108,7 @@ class Answer:
                 status = {"draft": "a draft", "started": "under way"}.get(
                     str(last.data["status"]), last.data["status"]
                 )
-                response = f"“{last.data['title']}” is {status}."
+                response = f"“{last.data['title']}” is {status}. It is in Planner, under Plans."
             else:
                 response = last.error
         elif self.save_requested:

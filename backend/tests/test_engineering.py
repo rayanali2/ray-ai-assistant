@@ -249,14 +249,17 @@ async def test_a_correction_is_a_new_version_of_the_same_plan(
     assert job.evidence["versions"][0]["version"] == 1
 
 
-@pytest.mark.parametrize(
-    ("depends", "why"), [(["nothing"], "No such task"), (["ui"], "wait for each other")]
-)
-def test_a_plan_that_could_never_finish_is_refused(depends: list[str], why: str) -> None:
+def test_a_plan_that_could_never_finish_is_refused() -> None:
     broken = plan()
-    broken["tasks"][0]["depends_on"] = depends  # type: ignore[index]
-    with pytest.raises(ServiceError, match=why):
+    broken["tasks"][0]["depends_on"] = ["ui"]  # type: ignore[index]
+    with pytest.raises(ServiceError, match="wait for each other"):
         plans.parse(broken)
+
+
+def test_a_link_to_a_task_that_is_not_in_the_plan_is_dropped_not_fatal() -> None:
+    stray = plan()
+    stray["tasks"][0]["depends_on"] = ["nothing"]  # type: ignore[index]
+    assert plans.parse(stray).tasks[0].depends_on == []
 
 
 async def test_starting_a_plan_twice_makes_its_tasks_once(

@@ -99,7 +99,11 @@ def _normalize(data: dict[str, Any]) -> dict[str, Any]:
             ref = str(dep).strip().casefold()
             if not ref:
                 continue
-            matches = aliases.get(ref) or aliases.get(_slug(ref)) or {ref}
+            matches = aliases.get(ref) or aliases.get(_slug(ref))
+            if not matches:
+                # A task that is not in this plan cannot be waited for. Dropping the link
+                # keeps the plan; refusing it lost the whole plan to one stray key.
+                continue
             if len(matches) != 1:
                 raise ServiceError(f"Several tasks match {ref!r}. Give them distinct keys.")
             resolved.extend(matches)

@@ -310,10 +310,15 @@ class Orchestrator:
             tool_ctx,
             on_status=lambda tool, status: queue.put_nowait(ToolStreamEvent(tool, status)),
         )
+        asked_text = request.message
+        if address.named and plans.review_requested(asked_text):
+            # Someone named answers directly, so the saved plan goes with the question.
+            with contextlib.suppress(ServiceError):
+                asked_text = await plans.review_prompt(session, request.user_id, asked_text)
         ctx = AgentContext(
             user_id=request.user_id,
             user_name=user_name,
-            message=request.message,
+            message=asked_text,
             history=history,
             memories=memories,
             tools=toolbox,
