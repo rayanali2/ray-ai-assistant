@@ -45,10 +45,10 @@ body:not([data-stage=dot]) #dot, [data-stage=dot] :is(#rail, #detail), [data-sta
   height: 11px;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #c9ffe0 0%, var(--forest) 48%, #1e6c49 100%);
-  box-shadow: 0 0 10px rgba(98, 212, 151, 0.48), inset 0 1px 1px rgba(255, 255, 255, 0.55);
+  box-shadow: 0 0 0 1px rgba(98, 212, 151, 0.35), 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.55);
   transition: transform 200ms cubic-bezier(.2, .8, .2, 1), box-shadow 200ms ease;
 }
-#dot:hover .pet-orb { transform: scale(1.16); box-shadow: 0 0 14px rgba(98, 212, 151, 0.72), inset 0 1px 1px rgba(255, 255, 255, 0.7); }
+#dot:hover .pet-orb { transform: scale(1.16); box-shadow: 0 0 0 1.5px rgba(98, 212, 151, 0.55), 0 2px 4px rgba(0, 0, 0, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.7); }
 [data-stale] .pet-orb { background: var(--muted); box-shadow: none; }
 
 .mark { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
@@ -70,7 +70,7 @@ body:not([data-stage=dot]) #dot, [data-stage=dot] :is(#rail, #detail), [data-sta
   font-size: 10.5px;
   font-weight: 700;
   line-height: 1;
-  box-shadow: 0 0 10px rgba(237, 182, 84, 0.45);
+  box-shadow: 0 0 0 1px rgba(237, 182, 84, 0.5), 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
 /* Compact macOS vertical dock rail */
@@ -222,7 +222,7 @@ body:not([data-stage=dot]) #dot, [data-stage=dot] :is(#rail, #detail), [data-sta
   place-items: center;
   background: linear-gradient(155deg, #27604b 0%, var(--deep) 100%);
   border: 1px solid rgba(98, 212, 151, 0.45);
-  box-shadow: 0 4px 14px rgba(24, 74, 54, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   color: var(--ink);
   transition: transform 160ms cubic-bezier(.2, .8, .2, 1), box-shadow 160ms ease, background 160ms ease, border-color 160ms ease;
 }
@@ -230,7 +230,7 @@ body:not([data-stage=dot]) #dot, [data-stage=dot] :is(#rail, #detail), [data-sta
   transform: translateY(-1px) scale(1.04);
   background: linear-gradient(155deg, #2e755b 0%, #1c573f 100%);
   border-color: var(--forest);
-  box-shadow: 0 6px 18px rgba(98, 212, 151, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 .talk:active:not(:disabled) { transform: scale(0.96); }
 .talk:disabled { opacity: 0.42; box-shadow: none; }
