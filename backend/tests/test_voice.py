@@ -16,8 +16,16 @@ from fastapi import WebSocket
 
 from ray.config import get_settings
 from ray.core.events import DoneEvent
-from ray.voice.base import AudioChunk, SpeechRequest, Transcript, VoiceError, WakeEvent
+from ray.voice.base import (
+    AudioChunk,
+    SpeechRequest,
+    Transcript,
+    VoiceError,
+    VoiceProviderInfo,
+    WakeEvent,
+)
 from ray.voice.manager import VoiceManager, VoiceSession
+from ray.voice.providers.kokoro import KokoroTextToSpeech
 from ray.voice.providers.local import LocalSpeechToText, LocalTextToSpeech, LocalWakeWord
 from tests.conftest import TEST_TOKEN
 
@@ -28,6 +36,8 @@ def fake_manager() -> VoiceManager:
     manager = VoiceManager(get_settings())
     manager.stt = MagicMock(spec=LocalSpeechToText)
     manager.tts = MagicMock(spec=LocalTextToSpeech)
+    manager.kokoro = MagicMock(spec=KokoroTextToSpeech)
+    manager.kokoro.info.return_value = VoiceProviderInfo("kokoro_tts", False, "test")
     manager.wake = MagicMock(spec=LocalWakeWord)
     return manager
 

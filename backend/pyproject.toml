@@ -33,6 +33,8 @@ embeddings = [
 voice = [
     "faster-whisper>=1.1.0",
     "piper-tts>=1.7.0",
+    "kokoro-onnx>=0.5.0",
+    "soundfile>=0.12.0",
     "numpy>=2.0.0",
 ]
 dev = [
@@ -77,7 +79,7 @@ ignore_missing_imports = true
 
 # Optional install (see the `voice` group); absent in the default environment.
 [[tool.mypy.overrides]]
-module = ["faster_whisper.*", "piper.*", "openwakeword.*", "numpy.*"]
+module = ["faster_whisper.*", "piper.*", "kokoro_onnx.*", "soundfile.*", "openwakeword.*", "numpy.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

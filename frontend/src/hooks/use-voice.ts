@@ -362,8 +362,9 @@ export function useVoice({
   // --- local WebSocket voice pipeline ------------------------------------------
   const wsRef = useRef<WebSocket | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
-  const audioBufferRef = useRef<Uint8Array | null>(null);
-  const audioSampleRateRef = useRef<number>(22_050);
+  /** Sentences waiting to be spoken. Playback starts on the first one, not the last. */
+  const audioQueueRef = useRef<{ pcm: Uint8Array; rate: number }[]>([]);
+  const audioDoneRef = useRef(false);
 
   const resetLocal = useCallback(() => {
     localTurnRef.current += 1;
@@ -387,46 +388,69 @@ export function useVoice({
       }
     }
     wsRef.current = null;
-    audioBufferRef.current = null;
-    pendingAudioRef.current?.pause();
-    if (pendingAudioRef.current) URL.revokeObjectURL(pendingAudioRef.current.src);
+    audioQueueRef.current = [];
+    audioDoneRef.current = false;
+    const playing = pendingAudioRef.current;
     pendingAudioRef.current = null;
+    if (playing) {
+      playing.onended = null;
+      playing.onerror = null;
+      playing.pause();
+      URL.revokeObjectURL(playing.src);
+    }
     setPlaybackAudio(null);
   }, []);
 
-  const playPcm = useCallback((pcm: Uint8Array, sampleRate: number) => {
-    const header = buildWavHeader(pcm.length, sampleRate);
-    const blob = new Blob([header, pcm], { type: "audio/wav" });
-    const url = URL.createObjectURL(blob);
+  const finishSpeaking = useCallback(() => {
+    pendingAudioRef.current = null;
+    setPlaybackAudio(null);
+    setState(armedRef.current ? "armed" : "idle");
+  }, []);
+
+  /** Plays the next waiting sentence; each one starts as the one before it ends. */
+  const playNext = useCallback(() => {
+    if (pendingAudioRef.current) return;
+    const next = audioQueueRef.current.shift();
+    if (!next) {
+      if (audioDoneRef.current) {
+        audioDoneRef.current = false;
+        finishSpeaking();
+      }
+      return;
+    }
+    const header = buildWavHeader(next.pcm.length, next.rate);
+    const url = URL.createObjectURL(new Blob([header, next.pcm], { type: "audio/wav" }));
     const audio = new Audio(url);
     pendingAudioRef.current = audio;
     setPlaybackAudio(audio);
+    const advance = () => {
+      URL.revokeObjectURL(url);
+      if (pendingAudioRef.current === audio) pendingAudioRef.current = null;
+      playNextRef.current();
+    };
     audio.onplay = () => setState("speaking");
-    audio.onended = () => {
-      setState(armedRef.current ? "armed" : "idle");
-      URL.revokeObjectURL(url);
-      pendingAudioRef.current = null;
-      setPlaybackAudio(null);
-    };
-    audio.onerror = () => {
-      URL.revokeObjectURL(url);
-      pendingAudioRef.current = null;
-      setPlaybackAudio(null);
-      setState(armedRef.current ? "armed" : "idle");
-    };
+    audio.onended = advance;
+    audio.onerror = advance;
     void audio.play().catch(() => {
       URL.revokeObjectURL(url);
-      setPlaybackAudio(null);
-      setState("idle");
+      audioQueueRef.current = [];
+      audioDoneRef.current = false;
+      finishSpeaking();
       setError("Audio playback was blocked. Try another microphone interaction.");
     });
-  }, []);
+  }, [finishSpeaking]);
+  const playNextRef = useRef(playNext);
+  playNextRef.current = playNext;
 
   const handleLocalMessage = useCallback((message: LocalMsg) => {
     switch (message.type) {
       case "state":
         // The server is done before its audio has finished playing here.
-        if (pendingAudioRef.current && (message.state === "idle" || message.state === "armed")) break;
+        if (
+          (pendingAudioRef.current || audioQueueRef.current.length > 0) &&
+          (message.state === "idle" || message.state === "armed")
+        )
+          break;
         setState(message.state);
         break;
       case "transcript":
@@ -440,18 +464,21 @@ export function useVoice({
       case "audio": {
         if (message.error) {
           setError(message.error);
+          audioDoneRef.current = true;
+          playNext();
           break;
         }
-        if (message.data) {
-          const pcm = base64ToUint8Array(message.data);
-          if (message.sample_rate) audioSampleRateRef.current = message.sample_rate;
-          audioBufferRef.current = audioBufferRef.current
-            ? new Uint8Array([...audioBufferRef.current, ...pcm])
-            : pcm;
+        if (message.data && speechEnabledRef.current) {
+          audioQueueRef.current.push({
+            pcm: base64ToUint8Array(message.data),
+            rate: message.sample_rate ?? 22_050,
+          });
+          playNext();
         }
-        if (message.is_final && audioBufferRef.current) {
-          if (speechEnabledRef.current) playPcm(audioBufferRef.current, audioSampleRateRef.current);
-          audioBufferRef.current = null;
+        if (message.is_final) {
+          audioDoneRef.current = true;
+          // Nothing was spoken (speech is off or the answer was empty): go back to waiting.
+          if (!pendingAudioRef.current && audioQueueRef.current.length === 0) playNext();
         }
         break;
       }
@@ -470,7 +497,7 @@ export function useVoice({
       default:
         break;
     }
-  }, [playPcm]);
+  }, [playNext]);
 
   const startLocalTurn = useCallback(async () => {
     if (typeof window === "undefined") return;
@@ -483,7 +510,6 @@ export function useVoice({
     const turn = localTurnRef.current;
     setError(null);
     setTranscript("");
-    audioBufferRef.current = null;
 
     let url: string;
     try {
@@ -583,7 +609,6 @@ export function useVoice({
   }, [resetLocal]);
 
   const bargeLocal = useCallback(() => {
-    pendingAudioRef.current?.pause();
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: "barge" }));
     }

@@ -5,9 +5,27 @@ from collections.abc import AsyncIterator
 TEST_TOKEN = "test-token"
 TEST_DATABASE = "ray_test"
 
+
 # This block runs before any ``ray`` import. Importing ``ray.main`` builds the app and
 # caches Settings, so setting the URL afterwards leaves the suite pointed at whatever
 # .env names, and the suite drops every table.
+def _from_env_file(key: str) -> str | None:
+    """A worktree's own .env can name its test database, so parallel checkouts never share one."""
+    path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
+    try:
+        with open(path) as env:
+            for line in env:
+                name, sep, value = line.strip().partition("=")
+                if sep and name == key:
+                    return value.strip().strip('"')
+    except OSError:
+        pass
+    return None
+
+
+os.environ.setdefault("RAY_TEST_DATABASE_URL", _from_env_file("RAY_TEST_DATABASE_URL") or "")
+if not os.environ["RAY_TEST_DATABASE_URL"]:
+    del os.environ["RAY_TEST_DATABASE_URL"]
 os.environ["RAY_DATABASE_URL"] = os.environ.get(
     "RAY_TEST_DATABASE_URL", f"postgresql+asyncpg://ray:ray@localhost:5433/{TEST_DATABASE}"
 )
