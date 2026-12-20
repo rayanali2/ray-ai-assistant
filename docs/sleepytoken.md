@@ -86,7 +86,8 @@ every source, all built-in agents and notifications, and gives it one custom age
 ## Known limits
 
 - The sandbox is `sandbox-exec`, which Apple has deprecated but still ships.
-- Claude's process can read its own sign-in entry in the login keychain, because it has to.
+- Claude's process can open the login keychain, because it has to in order to sign in. The
+  agent itself has no shell, and its file tools are refused everything in your Library folder.
   The keychain is read only and the sign-in host is blocked, so a run cannot renew the
   sign-in. One that expires mid-run ends the run and does not sign you out.
 - The proxy sees host names, not contents.
