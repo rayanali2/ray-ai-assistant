@@ -266,7 +266,7 @@ def test_the_real_defaults_send_conversation_to_chatgpt_and_app_work_to_a_strong
     from ray.domain import work
 
     real = work.REAL_DEFAULT_ROUTES()  # type: ignore[attr-defined]
-    assert (real["chat"].provider, real["chat"].model) == ("codex_cli", "luna")
+    assert (real["chat"].provider, real["chat"].model) == ("codex_cli", "astra")
     assert (real["act"].provider, real["act"].model) == ("codex_cli", "astra")
     assert work.Policy().alternates["codex_cli"][0] == "claude_cli"
 

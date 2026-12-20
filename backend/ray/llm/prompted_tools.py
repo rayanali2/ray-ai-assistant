@@ -24,9 +24,10 @@ def instructions(tools: Sequence[ToolSpec]) -> str:
     lines = [f"- {tool.name}({_arguments(tool)}): {tool.description}" for tool in tools]
     return (
         "## Tools\n\n"
-        "These are the only tools that act for the user. Any tools of your own (planning, shell, "
-        "files, search) do nothing for them, so use these instead and never say one of these is "
-        "unavailable. To use one, reply with only this JSON and nothing else, one object per line:\n"
+        "These are the only tools that act for the user. Any tools of your own (planning, "
+        "shell, files, search) do nothing for them, so use these instead and never say one of "
+        "these is unavailable. To use one, reply with only this JSON and nothing else, one "
+        "object per line:\n"
         '{"tool": "name", "arguments": {}}\n'
         "The result arrives in the next message. Arguments marked * are required. Use a "
         "tool only when the answer depends on it; otherwise just answer. Never describe a "

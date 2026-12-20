@@ -34,7 +34,8 @@ def _default_routes() -> dict[Intent, Route]:
     # here. Conversation wants the quickest good answer; tool work wants a model that
     # follows tools well; hard problems get the strongest model, thinking harder.
     return {
-        "chat": Route(provider="codex_cli", model="luna", effort="low"),
+        # Luna answers sooner but ignores Ray's tools, so conversation uses Astra.
+        "chat": Route(provider="codex_cli", model="astra", effort="low"),
         "act": Route(provider="codex_cli", model="astra", effort="low"),
         "plan": Route(provider="codex_cli", model="astra", effort="medium"),
         "design": Route(provider="claude_cli", model="opus", effort="high"),
