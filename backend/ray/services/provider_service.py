@@ -195,6 +195,8 @@ async def list_providers(
                 reports_limits=entry.reports_limits,
                 reports_tokens=entry.reports_tokens,
                 limits=limits.get(entry.name, []),
+                allowance=entry.allowance,
+                allowance_url=entry.allowance_url,
             )
         )
     return result

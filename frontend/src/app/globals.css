@@ -202,6 +202,8 @@ code { font-size: .92em; color: var(--ion); }
 .sheet section + section { margin-top: 40px; }
 .sheet h3 { font-size: 16px; font-weight: 600; margin-bottom: 16px; }
 .quiet { font-size: 14px; line-height: 1.5; color: var(--ash); }
+.quiet a { color: var(--ion); text-decoration: underline; text-underline-offset: 3px; }
+.account .quiet { margin-bottom: 8px; }
 .note-error { font-size: 14px; line-height: 1.5; color: #ffc3ba; }
 
 .account + .account, .manual { margin-top: 22px; }

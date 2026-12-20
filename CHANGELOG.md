@@ -11,8 +11,8 @@ derive their app version from the `v*` tag independently.
   words being said. Listening, thinking, speaking and approval follow the real pipeline.
   Usage and conversation open over it. The telemetry panels and status bar are gone.
 * **Orchestration across real accounts** (ADR-0023): Claude, ChatGPT, Grok, Devin and
-  Gemini, plus an untested Antigravity adapter. Ask one by name, ask several at once, or
-  let Ray choose. A named account is never replaced by another.
+  Gemini, plus Gemini Neon through Antigravity on a Google AI Pro plan. Ask one by name, ask
+  several at once, or let Ray choose. A named account is never replaced by another.
 * Coding work for Claude or ChatGPT in a separate checkout, approved each time and left on
   its own branch.
 * Obsidian notes: matching sections only, searched locally, capped and redacted.
@@ -38,6 +38,13 @@ derive their app version from the `v*` tag independently.
   New databases are limited to this machine too.
 * Fixed: after Stop, the next answer also answered the question that was stopped.
 * Long answers get more of the screen and start at their first line.
+* Usage reads what is left on Antigravity. For accounts Ray cannot read, it says what the
+  vendor publishes about the plan and where the real figure is shown.
+* Fixed: days and times were counted in UTC unless a timezone was set, so evening requests
+  appeared under tomorrow. Ray now uses this computer's timezone.
+* Fixed: the launcher could mistake another container, such as a stopped copy named
+  `ray-postgres-old`, for its own database.
+* Fixed: the installer test failed on a Mac that has Docker Desktop.
 * Approvals name the task and date in words, and no longer cover the answer to a newer question.
 
 ## [0.2.1]

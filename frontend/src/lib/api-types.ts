@@ -1511,6 +1511,10 @@ export interface components {
             reports_tokens: boolean;
             /** Limits */
             limits: components["schemas"]["LimitRead"][];
+            /** Allowance */
+            allowance: string;
+            /** Allowance Url */
+            allowance_url: string;
         };
         /**
          * ProviderStatus

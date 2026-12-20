@@ -1,53 +1,19 @@
-# Overnight handoff, 19 December 2026
+# Ray handoff, 19 December 2026
 
-Branch: `claude/living-core-orchestrator`, pushed. Not merged, and no pull request opened.
+Everything from the overnight brief and the follow-up list, in its current state.
 
-## Start here
+## Try it
 
-1. Open **Ray.app**, or run `./scripts/ray start` in `~/ray-ai-assistant`. The checkout is
-   already on the new branch and set up, so there is nothing to install.
-2. Press the microphone. The first time, macOS asks for microphone access.
-3. Try "Ask Grok what's in the news today", or "Ask Claude and ChatGPT which is better, tabs
-   or spaces".
+1. Open **Ray.app**, or http://localhost:3000. If Ray is not running, run
+   `./scripts/ray start` in `~/ray-ai-assistant`.
+2. Press the microphone and ask "What's on my task list?"
+3. Try "Ask Neon to explain black holes simply", "Ask Grok what's in the news today", or
+   "Ask Claude and ChatGPT which is better, tabs or spaces".
+4. Say "Add a task called finish my essay". Ray shows it and waits for **Approve**.
+5. Press the chart button for **Usage**.
 
-On another machine: check out the branch, then `./scripts/ray install --voice` and
-`./scripts/ray start`. Starting updates the database by itself.
-
-To go back: `./scripts/ray stop`, `git checkout main`, start again. The database change only
-adds two tables, which the old version ignores. Do not run `./scripts/ray install` there, because
-the old version does not recognise the newer database.
-
-## Please read: I damaged your Ray database, and recovered it
-
-Early in the night I ran the existing test suite. It used the database named in `.env`,
-which is your real one, and it deletes every table when it finishes. Your conversations,
-messages, memories and tasks were dropped.
-
-I recovered them from the database's own write log. All 3 conversations, 21 messages, 3
-memories, 3 tasks and 1 user are back, and their checksums match. Backups are in
-`~/.local/share/ray-recovery-2026-12-19`. They are private. Delete them once you are happy.
-
-The test suite now refuses to run against any database not named `*_test`.
-
-## Please do this: close your database to your network
-
-Ray's web page and its database were both open to anyone on the same Wi-Fi, since before
-tonight. The page passes on Ray's private token, so a visitor could have used your accounts
-and read your notes. **The page is fixed:** it only answers this Mac, and only Ray's own page.
-
-The database is fixed for new installs, but I left your existing one alone, because it holds
-your real data. It still uses the default password. This closes it, and keeps the old
-container so nothing can be lost. I tested the same steps on a throwaway database:
-
-```bash
-cd ~/ray-ai-assistant && ./scripts/ray stop
-docker stop ray-postgres && docker rename ray-postgres ray-postgres-old
-docker run -d --name ray-postgres --volumes-from ray-postgres-old \
-  -p 127.0.0.1:5433:5432 pgvector/pgvector:pg16
-./scripts/ray start
-```
-
-Keep `ray-postgres-old` stopped. Do not start both.
+On another machine: clone the repository, then `./scripts/ray install --voice` and
+`./scripts/ray start`.
 
 ## What changed
 
@@ -79,46 +45,66 @@ Details: [README](README.md), [ADR-0023](docs/adr/0023-orchestrating-real-ai-acc
 
 ## Which accounts work
 
-Each "yes" is a real request answered through Ray on this Mac.
+Each "yes" is a real question, asked by name in Ray and answered by that account.
 
-| Account | Answered | Also tested | Allowance |
+| Account | Works | Plan | Allowance |
 |---|---|---|---|
-| Claude | Yes | Asked by name, worked with Grok, made an approved code change | Read from Claude |
-| ChatGPT (Codex) | Yes | Reviewed a project, made an approved code change | Read from Codex |
-| Grok | Yes | Live web search, chosen by Ray without being named | Not reported. Enter it under Usage |
-| Devin | Yes | | Not reported, and no token counts either |
-| Gemini (API key) | Yes | Full voice round trip | Not reported |
-| Antigravity | **No** | | |
-| Ollama | Not running | | None |
-| Neon | **No** | | |
+| Claude | Yes | Claude subscription | Read from Claude |
+| ChatGPT (Codex) | Yes | ChatGPT subscription | Read from Codex |
+| Antigravity, which runs **Gemini Neon** | Yes | Google AI Pro | Read from Antigravity |
+| Grok | Yes | X Premium | Noted by hand |
+| Devin | Yes | Devin Teams | No fixed limit on the free model Ray uses |
+| Gemini | Yes | API key, separate from Google AI Pro | Not reported |
+| Ollama | Not running | Runs on this Mac | None |
 
-* **Gemini:** `gemini-3.6-flash` was overloaded all night, so `gemini-flash-lite-latest`
-  answered. Ray switches back by itself.
-* **Antigravity, which is also the route to Google AI Pro:** the app and the IDE are
-  installed, but the `agy` command Ray needs is not, and I was not permitted to download it.
-  Run `brew install --cask antigravity-cli`, then `agy login`, then press **Test** under
-  Usage. The connection was written from Google's documentation and has never run.
-* **Neon:** I could not tell what this is. The only thing on this Mac with that name is a
-  game project. Tell me what you meant and it can be added.
+What the vendors publish, checked on 19 December:
+
+* **Grok:** one weekly allowance shared by every Grok product. xAI gives no size. Grok's own
+  `/usage` screen shows the percentage, but Ray cannot read that screen, so it is noted by
+  hand under Usage.
+* **Devin Teams:** no allowance per person. Paid models draw on the team's shared credits.
+  Ray uses `swe-2-1-low`, which Devin lists as free on this account.
+* **Google AI Pro:** refreshes every five hours up to a weekly limit. Google gives no
+  figures, but Antigravity reports the percentage left and Ray reads it.
+
+Nothing was bought. Ray turns off Antigravity's paid credits for every request it makes.
 
 ## Test results
 
 | Check | Result |
 |---|---|
-| Backend tests | 446 passed, 1 failed |
+| Backend tests | 464 passed |
 | Frontend tests | 84 passed |
 | Desktop tests | 7 passed |
 | Lint, formatting, types, import rules | Clean |
 | Production build, migration on an empty database | Pass |
 
-The failure is `test_mac_missing_docker_opens_download_and_exits`. It failed before I
-started: it assumes Docker is not installed, and on this Mac it is. GitHub's own checks have
-not run, because they only run for `main` or a pull request.
+**Voice:** a recorded question worked from speech to spoken answer. A person speaking into the
+Mac's own microphone through Ray.app is still to be confirmed.
 
-**Not tested:** a person speaking into a real microphone. I played a recorded question into
-the page instead, and that worked from speech to spoken answer. The new screen was checked
-in Chrome and in a window set up like Ray.app's. Ray.app itself launched and loaded it, but
-I could not take a picture of its window.
+## Your database is closed to your network
+
+Ray's web page and its database used to be open to anyone on the same Wi-Fi. The page was
+fixed overnight. The database was recreated on 19 December so that only this Mac can reach
+it. Every table matched before and after, and a connection to the Mac's network address was
+refused.
+
+* `ray-postgres` is the live one. `ray-postgres-old` is the previous container, kept and
+  stopped. They share the same data, so **never start both**.
+* A backup from just before the change, restored and compared to prove it works, is in
+  `~/.local/share/ray-backup-2026-12-19-before-port-change`.
+
+## I damaged your Ray database overnight, and recovered it
+
+Early in the night I ran the existing test suite. It used the database named in `.env`,
+which is your real one, and it deletes every table when it finishes. Your conversations,
+messages, memories and tasks were dropped.
+
+I recovered them from the database's own write log. All 3 conversations, 21 messages, 3
+memories, 3 tasks and 1 user are back, and their checksums match. Backups are in
+`~/.local/share/ray-recovery-2026-12-19`. They are private. Delete them once you are happy.
+
+The test suite now refuses to run against any database not named `*_test`.
 
 ## Changes on your Mac
 
@@ -128,6 +114,7 @@ I could not take a picture of its window.
 * Speech packages in `backend/.venv`, a voice in `~/.local/share/ray/voices`, and a speech
   recognition model in the Hugging Face cache.
 * Docker Desktop and the `ray-postgres` container are running. Both were stopped before.
+* Homebrew installed `antigravity-cli`, and you signed in to it.
 
 ## Worth knowing
 
@@ -143,6 +130,10 @@ I could not take a picture of its window.
   nobody can give in the background, and that cancelled about a third of its answers.
 * Codex cannot be fully closed off. It always loads `~/.codex/AGENTS.md`, and Ray can only
   tell it to set that aside. In chat it cannot change files, but it could read them.
+* Antigravity always loads `~/.gemini/GEMINI.md` in the same way. Ray blocks every file,
+  command and web tool for it, and in tests it could not read a private file when told to.
+* Ray.app is unsigned, so macOS blocks it the first time. Open System Settings, Privacy &
+  Security, and choose **Open Anyway**.
 * Your uncommitted edit to `scripts/ray` was already there when I started. It is included in
   the first commit.
 * The first answer after a restart can take about five seconds longer while Gemini's busy

@@ -155,7 +155,7 @@ def _ensure_postgres() -> None:
         "Install Docker Desktop (macOS) or docker.io (Linux): https://docs.docker.com/get-docker/",
     )
     running = subprocess.run(
-        ["docker", "ps", "-q", "-f", "name=ray-postgres"],
+        ["docker", "ps", "-q", "-f", "name=^ray-postgres$"],
         capture_output=True,
         text=True,
         check=False,

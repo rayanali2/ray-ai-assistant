@@ -88,21 +88,44 @@ def test_mac_missing_git_requests_command_line_tools_before_clone(tmp_path):
     assert not (tmp_path / "ray-ai-assistant").exists()
 
 
-def test_mac_missing_docker_opens_download_and_exits(tmp_path):
+def mac_installer_with_docker_app(tmp_path):
+    """The real installer, looking for Docker Desktop in a folder the test controls.
+
+    It also looks inside /Applications/Docker.app, so on a Mac that has Docker the
+    test would otherwise find the real one.
+    """
+    script = INSTALLER.read_text()
+    assert script.count("/Applications/Docker.app/") == 1
+    installer = tmp_path / "install.sh"
+    installer.write_text(script.replace("/Applications/", f"{tmp_path}/Applications/"))
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name in ("curl", "git", "python3"):
         executable(bin_dir / name, "exit 0\n")
     executable(bin_dir / "uname", "echo Darwin\n")
     executable(bin_dir / "open", 'echo "Opening $*"\n')
-    result = subprocess.run(
-        ["/bin/bash", str(INSTALLER)],
+    executable(bin_dir / "uv", 'echo "uv $*"\nexit 7\n')
+    return subprocess.run(
+        ["/bin/bash", str(installer)],
         cwd=tmp_path,
         env={**os.environ, "HOME": str(tmp_path), "PATH": str(bin_dir)},
         capture_output=True,
         text=True,
         timeout=10,
     )
+
+
+def test_mac_missing_docker_opens_download_and_exits(tmp_path):
+    result = mac_installer_with_docker_app(tmp_path)
     assert result.returncode == 1
     assert "Opening https://www.docker.com/products/docker-desktop/" in result.stdout
     assert "Install Docker Desktop, open it once" in result.stderr
+    assert "uv " not in result.stdout
+
+
+def test_mac_finds_docker_desktop_that_is_not_on_the_path(tmp_path):
+    executable(tmp_path / "Applications/Docker.app/Contents/Resources/bin/docker", "exit 0\n")
+    result = mac_installer_with_docker_app(tmp_path)
+    assert "Opening" not in result.stdout
+    assert "uv python install 3.12" in result.stdout
+    assert result.returncode == 7

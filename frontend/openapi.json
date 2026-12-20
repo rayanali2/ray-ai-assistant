@@ -4437,6 +4437,14 @@
             },
             "type": "array",
             "title": "Limits"
+          },
+          "allowance": {
+            "type": "string",
+            "title": "Allowance"
+          },
+          "allowance_url": {
+            "type": "string",
+            "title": "Allowance Url"
           }
         },
         "type": "object",
@@ -4451,7 +4459,9 @@
           "projects",
           "reports_limits",
           "reports_tokens",
-          "limits"
+          "limits",
+          "allowance",
+          "allowance_url"
         ],
         "title": "ProviderRead",
         "description": "One AI account Ray can call, described by what has actually happened."

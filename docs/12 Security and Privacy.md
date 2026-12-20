@@ -189,13 +189,14 @@ Ray must be honest about this.
 * **Notes are searched on this machine.** Only sections that clearly match a question go
   with it, up to a fixed size, with anything shaped like a credential removed.
 * **Vendor programs run in an empty temporary folder** without the owner's personal agent
-  instructions, and with tools off or read-only. Codex is the exception to both: its
-  read-only sandbox can still read other files, and it always loads its global
-  `AGENTS.md`, which Ray tells it to set aside (ADR-0023).
+  instructions, and with tools off or read-only. There are two exceptions (ADR-0023).
+  Codex can still read other files from its read-only sandbox. Codex and Antigravity always
+  load their global instruction files, `AGENTS.md` and `GEMINI.md`, which Ray tells them to
+  set aside.
 * **Vendor programs do not receive Ray's settings or any API key from the environment.**
   That keeps Ray's secrets out of them, and keeps them on the signed-in plan instead of
   paid API credit. Prompts are not put on their command lines, which any program on the
-  machine can read. The Antigravity adapter is the exception.
+  machine can read.
 * **Coding work gets a separate checkout of the last commit**, so `.env` and other ignored
   files are not in it. Its branch is never merged by Ray.
 * For local-only model generation set `RAY_LLM_PROVIDER=ollama`, `RAY_ORCHESTRATION=fixed`

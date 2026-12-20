@@ -10,7 +10,7 @@ from abc import abstractmethod
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import replace
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, gettempdir
 from types import MappingProxyType
 
 from ray.llm.base import (
@@ -29,7 +29,14 @@ from ray.llm.prompted_tools import ToolCallFilter, instructions
 
 # Matched against a CLI's own error text, which is classified and then dropped: raw
 # diagnostics can contain credentials or prompts, so they never leave this module.
-_SIGNED_OUT = ("not logged in", "not authenticated", "authentication", "please log in", "log in to")
+_SIGNED_OUT = (
+    "not logged in",
+    "not authenticated",
+    "authentication",
+    "please log in",
+    "log in to",
+    "sign in",
+)
 _OUT_OF_ALLOWANCE = ("usage limit", "rate limit", "quota", "limit reached", "too many requests")
 
 
@@ -301,6 +308,38 @@ class CLIProvider(LLMProvider):
             raise self.unavailable("not signed in")
         chunk = Chunk(text=text, usage=self.usage(event), limits=self.limits(event))
         return chunk, self.uses_tool(event)
+
+    async def report(self, *args: str) -> object:
+        """What the CLI says about the account itself, as JSON. None if it would not say."""
+        binary = await asyncio.to_thread(self.executable)
+        if binary is None:
+            return None
+        # One empty folder for every reading: a CLI can keep a cache for each folder it
+        # has ever been started in.
+        cwd = Path(gettempdir()) / "ray-limits"
+        await asyncio.to_thread(cwd.mkdir, exist_ok=True)
+        proc: asyncio.subprocess.Process | None = None
+        try:
+            async with asyncio.timeout(30):
+                proc = await asyncio.create_subprocess_exec(
+                    binary,
+                    *args,
+                    cwd=cwd,
+                    env=self.process_environment(),
+                    stdin=asyncio.subprocess.DEVNULL,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                output, _ = await proc.communicate()
+            report: object = json.loads(output)
+        except (OSError, ValueError, TimeoutError):
+            return None
+        finally:
+            if proc is not None and proc.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    proc.kill()
+                await proc.wait()
+        return report
 
     def timeout_for(self, request: CompletionRequest) -> float:
         return self.timeout_seconds if request.effort == "quick" else self.thorough_timeout

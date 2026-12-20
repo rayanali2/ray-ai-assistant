@@ -1,13 +1,9 @@
 """Claude Code print-mode stream-json adapter."""
 
-import asyncio
-import contextlib
-import json
 import re
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from tempfile import gettempdir
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ray.llm.base import CompletionRequest, LimitWindow, Usage
@@ -144,38 +140,9 @@ class ClaudeCLIProvider(CLIProvider):
 
     async def read_limits(self) -> list[LimitWindow]:
         """``/usage`` is answered by the CLI itself, so this costs no tokens."""
-        binary = await asyncio.to_thread(self.executable)
-        if binary is None:
-            return []
-        # One empty folder for every reading: the CLI keeps a cache for each folder it
-        # has ever been started in.
-        cwd = Path(gettempdir()) / "ray-limits"
-        await asyncio.to_thread(cwd.mkdir, exist_ok=True)
-        proc: asyncio.subprocess.Process | None = None
-        try:
-            async with asyncio.timeout(30):
-                proc = await asyncio.create_subprocess_exec(
-                    binary,
-                    "-p",
-                    "/usage",
-                    "--output-format",
-                    "json",
-                    "--no-session-persistence",
-                    cwd=cwd,
-                    env=self.process_environment(),
-                    stdin=asyncio.subprocess.DEVNULL,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.DEVNULL,
-                )
-                output, _ = await proc.communicate()
-            result = json.loads(output)
-        except (OSError, ValueError, TimeoutError):
-            return []
-        finally:
-            if proc is not None and proc.returncode is None:
-                with contextlib.suppress(ProcessLookupError):
-                    proc.kill()
-                await proc.wait()
+        result = await self.report(
+            "-p", "/usage", "--output-format", "json", "--no-session-persistence"
+        )
         text = result.get("result") if isinstance(result, dict) else None
         return parse_usage(text, datetime.now(UTC)) if isinstance(text, str) else []
 

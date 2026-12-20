@@ -77,6 +77,8 @@ as far as the program allows.
   instructions aside, which is weaker than not loading them.
 * Codex in chat is read-only, not blind: its sandbox can still read files elsewhere on the
   machine.
-* Antigravity is written from its documentation and has never run here.
+* Antigravity always loads the global `~/.gemini/GEMINI.md` too. Ray tells it to set that
+  aside, and denies it every file, command, web and MCP tool for the run. It also turns off
+  paid AI credits for the run, so a used-up plan is an error and never a charge.
 * A flag change in a vendor's program can break its adapter. The failure is shown, and the
   Test button confirms a fix.

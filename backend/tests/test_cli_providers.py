@@ -2,6 +2,7 @@
 
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,8 @@ from pydantic import ValidationError
 from ray.agents.base import AgentContext, AgentFinished
 from ray.agents.planning import PlanningAgent
 from ray.config import Settings
-from ray.llm.base import CompletionRequest, LLMMessage, ProviderUnavailableError, ToolSpec
+from ray.llm.base import CompletionRequest, LLMError, LLMMessage, ProviderUnavailableError, ToolSpec
+from ray.llm.providers.antigravity_cli import AntigravityCLIProvider, parse_usage
 from ray.llm.providers.claude_cli import ClaudeCLIProvider
 from ray.llm.providers.codex_cli import CodexCLIProvider
 from ray.llm.providers.devin_cli import DevinCLIProvider
@@ -177,9 +179,10 @@ async def test_text_arrives_before_process_exit_and_no_midstream_fallback(tmp_pa
     event = CLAUDE_EVENTS[2]
     provider = ClaudeCLIProvider(
         binary=fake_cli(
-            tmp_path, f"sys.stdin.read(); print({json.dumps(event)!r}, flush=True); time.sleep(5)"
+            tmp_path, f"sys.stdin.read(); print({json.dumps(event)!r}, flush=True); time.sleep(20)"
         ),
-        timeout_seconds=0.6,
+        # Long enough for the process to start on a busy machine, short of its own end.
+        timeout_seconds=3,
     )
     registry = ProviderRegistry(
         Settings(_env_file=None, llm_provider=provider.name, llm_fallback_provider="mock")
@@ -280,3 +283,95 @@ def test_devin_gets_its_own_settings_without_the_owners_instructions(
 def test_grok_does_not_read_other_agents_personal_setup() -> None:
     assert GrokCLIProvider.environment["GROK_CLAUDE_AGENTS_ENABLED"] == "false"
     assert GrokCLIProvider.environment["GROK_CLAUDE_MCPS_ENABLED"] == "false"
+
+
+ANTIGRAVITY_EVENTS = [
+    {"event": "init", "init": {"tools": []}},
+    {"event": "step_update", "step_update": {"step_type": "user_input", "state": "DONE"}},
+    {
+        "event": "step_update",
+        "step_update": {"step_type": "agent_response", "state": "ACTIVE", "text_delta": "Hello"},
+    },
+    {
+        "event": "step_update",
+        "step_update": {"step_type": "agent_response", "state": "DONE", "text_delta": " Ray"},
+    },
+    {
+        "event": "result",
+        "result": {
+            "status": "SUCCESS",
+            "response": "Hello Ray",
+            "usage": {"input_tokens": 10, "cache_read_tokens": 30, "output_tokens": 2},
+        },
+    },
+]
+
+
+async def test_antigravity_answers_without_tools_credits_or_a_visible_prompt(
+    tmp_path: Path,
+) -> None:
+    capture = tmp_path / "capture.json"
+    binary = fake_cli(
+        tmp_path,
+        f"open({str(capture)!r}, 'w').write(json.dumps([sys.argv[1:], sys.stdin.read()]))\n"
+        + "\n".join(f"print({json.dumps(event)!r})" for event in ANTIGRAVITY_EVENTS),
+    )
+    completion = await AntigravityCLIProvider(binary=binary, model="neon").complete(REQUEST)
+    assert completion.text == "Hello Ray"
+    assert (completion.input_tokens, completion.cached_tokens, completion.output_tokens) == (
+        40,
+        30,
+        2,
+    )
+    args, sent = json.loads(capture.read_text())
+    assert "user: hi" in json.loads(sent)["message"]["content"]
+    assert not any("You are Ray." in arg for arg in args)
+    settings = json.loads(args[args.index("--settings") + 1])
+    assert settings["useG1Credits"] is False
+    assert {"read_file(*)", "write_file(*)", "command(*)"} <= set(settings["permissions"]["deny"])
+
+
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [
+        ({"status": "ERROR", "error": "Please sign in"}, "agy login"),
+        ({"status": "ERROR", "error": "quota exhausted"}, "out of allowance"),
+        ({"status": "SUCCESS", "response": ""}, "without an answer"),
+    ],
+)
+async def test_antigravity_says_why_it_did_not_answer(
+    tmp_path: Path, result: dict[str, str], expected: str
+) -> None:
+    event = json.dumps({"event": "result", "result": result})
+    binary = fake_cli(tmp_path, f"sys.stdin.read(); print({event!r})")
+    with pytest.raises(LLMError, match=expected):
+        await AntigravityCLIProvider(binary=binary).complete(REQUEST)
+
+
+async def test_antigravity_reports_the_gemini_allowance(tmp_path: Path) -> None:
+    def bucket(key: str, left: float, resets: str | None = None) -> dict[str, object]:
+        return {"id": key, "remaining_fraction": left} | ({"reset_time": resets} if resets else {})
+
+    groups = [
+        {"buckets": [bucket("gemini-weekly", 0.962, "2026-12-23T02:10:50Z")]},
+        {"buckets": [bucket("gemini-5h", 1), bucket("3p-weekly", 0.5)]},
+    ]
+    report = json.dumps({"command": {"data": {"groups": groups}}})
+    binary = fake_cli(tmp_path, f"assert sys.argv[1:] == ['usage', '--json']; print({report!r})")
+    week, session = await AntigravityCLIProvider(binary=binary).read_limits()
+    assert (week.label, week.used_percent) == ("Week", 3.8)
+    assert week.resets_at is not None and week.resets_at.day == 23
+    assert (session.label, session.used_percent, session.resets_at) == (
+        "Five-hour session",
+        0,
+        None,
+    )
+    assert parse_usage(None) == []
+
+
+@pytest.mark.parametrize(
+    ("model", "sent"), [("gemini-4-neon", True), ("gemini-4-neon-high", False)]
+)
+def test_antigravity_gets_one_effort_only(model: str, sent: bool) -> None:
+    provider = AntigravityCLIProvider(binary="agy", model=model)
+    assert ("--effort" in provider.arguments(replace(REQUEST, effort="quick"))) is sent

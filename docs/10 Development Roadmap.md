@@ -462,7 +462,6 @@ all original voice/privacy or platform goals are complete.
 * Signed, notarized macOS releases and Windows installer
 * Linux Flatpak distribution (AppImage packaging is available for local verification)
 * "Ray" and "Jarvis" wake-word aliases with per-alias confirmation tones
-* Testing the Antigravity adapter against a signed-in Google AI Pro account
 * Additional capabilities for the existing fitness, content and finance agents
 * Continuous local HUD wake-word capture (browser wake currently uses Web Speech)
 

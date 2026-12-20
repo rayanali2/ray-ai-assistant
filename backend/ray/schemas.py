@@ -311,6 +311,9 @@ class ProviderRead(BaseModel):
     reports_tokens: bool
     limits: list[LimitRead]
     """Tightest first. Empty when the allowance is not known."""
+    allowance: str
+    """What the vendor publishes about the plan's limit, when Ray cannot read it."""
+    allowance_url: str
 
 
 class LimitWrite(BaseModel):

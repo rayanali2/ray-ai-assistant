@@ -44,7 +44,7 @@ export function UsageSheet({ accounts, onClose }: { accounts: ReturnType<typeof 
         {reported.map((provider) => <Account key={provider.name} provider={provider} />)}
         {manual.length > 0 && (
           <div className="manual">
-            <p>These accounts do not report a limit. If their own site shows you one, you can note it here.</p>
+            <p>Ray cannot read what is left on these accounts. If you look it up, you can note it here.</p>
             {manual.map((provider) => <ManualAccount key={provider.name} provider={provider} save={accounts.setLimit} />)}
           </div>
         )}
@@ -121,6 +121,10 @@ function ManualAccount({ provider, save }: { provider: Provider; save: ReturnTyp
         {provider.label}
         {!editing && <button type="button" className="text-button" onClick={() => setEditing(true)}>{provider.limits.length > 0 ? "Change" : "Add a limit"}</button>}
       </h4>
+      <p className="quiet">
+        {provider.plan}. {provider.allowance}{" "}
+        {provider.allowance_url !== "" && <a href={provider.allowance_url} target="_blank" rel="noreferrer">Details</a>}
+      </p>
       {provider.limits.map((limit) => <Gauge key={limit.key} limit={limit} />)}
       {editing && (
         <form className="limit-form" onSubmit={(event) => void submit(event)}>

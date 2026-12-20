@@ -98,7 +98,7 @@ Install the official program for each account you want and sign in once. Ray fin
 | Grok | Grok Build (`grok`) | `grok login` | Enter it yourself | Searches the web and X |
 | Devin | Devin CLI (`devin`) | `devin auth login` | Enter it yourself | Reports no token counts |
 | Gemini | None | `RAY_GEMINI_API_KEY` in `.env` | Enter it yourself | An API key is separate from Google AI Pro |
-| Antigravity | `brew install --cask antigravity-cli` | `agy login` | Enter it yourself | The Google AI Pro route. Written from its documentation, not yet tested |
+| Antigravity | `brew install --cask antigravity-cli` | `agy login` | Read from Antigravity | Gemini Neon, on a Google AI Pro plan. Say "Ask Neon" |
 | Ollama | [ollama.com](https://ollama.com) | None | None | Runs on this computer |
 
 An account reads **Connected** only after a real request to it has succeeded. Before that

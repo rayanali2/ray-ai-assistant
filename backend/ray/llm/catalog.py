@@ -23,6 +23,13 @@ class ProviderEntry:
     """The command or step that signs it in."""
     reports_limits: bool = False
     """Whether it exposes a remaining allowance. If not, the person can enter one."""
+    allowance: str = ""
+    """What the vendor publishes about the plan's limit, for one Ray cannot read.
+
+    Only facts from the vendor's own pages. No figure is given where none is published.
+    """
+    allowance_url: str = ""
+    """Where that account's real remaining allowance is shown."""
     reports_tokens: bool = True
     searches: bool = False
     """It searches the web itself, so Ray's own search tools would only get in the way."""
@@ -54,19 +61,29 @@ CATALOG: tuple[ProviderEntry, ...] = (
     ProviderEntry(
         name="grok_cli",
         label="Grok",
-        plan="Grok account, through Grok Build",
+        plan="X Premium, through Grok Build",
         good_at="current events, what people are saying on X, and live web search",
         aliases=("grok", "xai"),
         connect="grok login",
+        allowance=(
+            "One weekly allowance shared by every Grok product. xAI publishes no fixed size. "
+            "To see what is left, open grok in a terminal and type /usage."
+        ),
+        allowance_url="https://docs.grok.com/grok/faq",
         searches=True,
     ),
     ProviderEntry(
         name="devin_cli",
         label="Devin",
-        plan="Devin account, on its free SWE model",
+        plan="Devin Teams, on a model that is free on this plan",
         good_at="software engineering questions and planning an implementation",
         aliases=("devin", "cognition"),
         connect="devin auth login",
+        allowance=(
+            "Ray uses a Devin model that costs nothing on your plan. Paid models draw on the "
+            "team's shared credits, and there is no allowance per person."
+        ),
+        allowance_url="https://app.devin.ai/settings/usage",
         reports_tokens=False,
     ),
     ProviderEntry(
@@ -76,14 +93,27 @@ CATALOG: tuple[ProviderEntry, ...] = (
         good_at="fast conversation, summarising, and long documents",
         aliases=("gemini", "google"),
         connect="RAY_GEMINI_API_KEY in .env",
+        allowance=(
+            "This runs on an API key, not on Google AI Pro. Google sets its limits by model "
+            "and shows them in AI Studio."
+        ),
+        allowance_url="https://ai.google.dev/gemini-api/docs/rate-limits",
     ),
     ProviderEntry(
         name="antigravity_cli",
         label="Antigravity",
         plan="Google AI Pro, through the Antigravity CLI",
-        good_at="Gemini's strongest models on a Google AI Pro plan",
-        aliases=("antigravity", "anti gravity", "anti-gravity", "google ai pro"),
+        good_at="hard questions for Gemini Neon, a larger model than the Gemini above",
+        aliases=(
+            "antigravity",
+            "anti gravity",
+            "anti-gravity",
+            "google ai pro",
+            "gemini neon",
+            "neon",
+        ),
         connect="brew install --cask antigravity-cli, then agy login",
+        reports_limits=True,
     ),
     ProviderEntry(
         name="ollama",

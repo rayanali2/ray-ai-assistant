@@ -8,6 +8,7 @@ import json
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal, get_args
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BeforeValidator, Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -21,6 +22,16 @@ def _parse_list(value: Any) -> Any:
             return json.loads(value)
         return [item.strip() for item in value.split(",") if item.strip()]
     return value
+
+
+def machine_timezone(link: Path = Path("/etc/localtime")) -> str:
+    """The name this computer uses, e.g. America/Toronto. UTC if it does not say."""
+    name = str(link.resolve()).partition("zoneinfo/")[2]
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return "UTC"
+    return name
 
 
 ProviderName = Literal[
@@ -55,7 +66,8 @@ class Settings(BaseSettings):
 
     user_name: str = "Ray User"
     user_email: str | None = None
-    user_timezone: str = "UTC"
+    # This computer's own, unless set. It decides which day a request or event falls on.
+    user_timezone: str = Field(default_factory=machine_timezone)
     data_dir: Path = Field(default_factory=lambda: Path.home() / ".local/share/ray")
     google_client_id: str = ""
     google_client_secret: str = Field(default="", repr=False)
@@ -93,7 +105,8 @@ class Settings(BaseSettings):
     grok_cli_model: str = ""
     # Devin's free model. A paid model is only used if you name one.
     devin_cli_model: str = "swe-2-1-low"
-    antigravity_cli_model: str = ""
+    # Gemini Neon. `agy models` lists the others, and an unknown one is refused.
+    antigravity_cli_model: str = "gemini-4-neon"
     # Conversation uses a small model so a "good morning" does not spend the
     # allowance that real work needs. Set it empty to use the default model.
     claude_cli_quick_model: str = "haiku"
