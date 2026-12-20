@@ -234,7 +234,12 @@ class Folder:
         part.rename(self.checkout)
 
     def finished(self) -> bool:
-        return (self.checkout / "DONE.md").is_file()
+        return bool(self.read(self.checkout / "DONE.md").strip())
+
+    async def tidy(self) -> None:
+        """Once the work is on its branch, keep only the checkout, the log and the report."""
+        for name in ("home", "state", "temp", "checks", "checks-home", "result.git"):
+            await asyncio.to_thread(shutil.rmtree, self.root / name, ignore_errors=True)
 
     def events(self) -> list[dict[str, str]]:
         """What SleepyToken logged in its latest run here."""

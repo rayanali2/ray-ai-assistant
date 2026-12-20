@@ -453,12 +453,14 @@ async def _bring_back(
     evidence["checks"] = [{**result, "output": _clean(result["output"])} for result in results]
     branch = await sleepytoken.publish(folder, repository, change, f"ray/night-{str(work.id)[:8]}")
     await work.say("Ready to look at.", branch=branch)
+    await folder.tidy()
     failing = [result["command"] for result in results if result["outcome"] != "passed"]
     if failing:
         return Outcome(
             "needs_you", f"Finished on {branch}, but fails: {'; '.join(failing)}.", said, evidence
         )
-    checked = f" {len(results)} checks passed." if results else " Nothing has checked it."
+    passed = "1 check passed" if len(results) == 1 else f"{len(results)} checks passed"
+    checked = f" {passed}." if results else " Nothing has checked it."
     return Outcome("done", f"Finished on {branch}.{checked}", said, evidence)
 
 
