@@ -4,6 +4,7 @@ import { listProjects, type Project } from "@/lib/projects";
 import { listTasks, type Task } from "@/lib/tasks";
 
 type Schemas = components["schemas"];
+export type SavedPlan = Schemas["PlanRead"];
 export type Proposal = Schemas["Proposal"];
 export type Job = Schemas["JobRead"];
 export type Account = Schemas["CompanionAccount"];
@@ -22,19 +23,21 @@ export interface PlannerData {
   events: CalendarEvent[];
   projects: Project[];
   jobs: Job[];
+  plans: SavedPlan[];
   accounts: Account[];
   approvals: number;
 }
 
 export async function loadPlanner(): Promise<PlannerData> {
-  const [tasks, events, projects, jobs, companion] = await Promise.all([
+  const [tasks, events, projects, jobs, plans, companion] = await Promise.all([
     listTasks({ include_done: true }),
     listEvents(),
     listProjects(),
     call<Job[]>("/jobs"),
+    call<SavedPlan[]>("/planner/plans"),
     call<Schemas["CompanionRead"]>("/companion"),
   ]);
-  return { tasks, events, projects, jobs, accounts: companion.accounts, approvals: companion.approvals.length };
+  return { tasks, events, projects, jobs, plans, accounts: companion.accounts, approvals: companion.approvals.length };
 }
 
 export const suggest = (text: string) =>

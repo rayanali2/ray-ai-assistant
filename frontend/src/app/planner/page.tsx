@@ -1,9 +1,11 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, CalendarDays, Check, FolderKanban, Plus, Sun, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, Check, ListChecks, FolderKanban, Plus, Sun, UserRound } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState, type FormEvent } from "react";
 
+import { PlanCard } from "@/components/plan-card";
 import { BrainDump } from "@/components/planner/brain-dump";
 import { Ring } from "@/components/planner/ring";
 import { WeekMatrix } from "@/components/planner/week-matrix";
@@ -15,6 +17,7 @@ import { createTask, updateTask, type Task } from "@/lib/tasks";
 const VIEWS = [
   { name: "Today", icon: Sun },
   { name: "My week", icon: CalendarDays },
+  { name: "Plans", icon: ListChecks },
   { name: "Projects", icon: FolderKanban },
   { name: "Me", icon: UserRound },
 ] as const;
@@ -28,7 +31,17 @@ interface Shared {
 }
 
 export default function PlannerPage() {
-  const [view, setView] = useState<View>("Today");
+  return <Suspense><Planner /></Suspense>;
+}
+
+function Planner() {
+  const planId = useSearchParams().get("plan");
+  const [tab, setTab] = useState<View>("Today");
+  const view = planId ? "Plans" : tab;
+  const setView = (name: View) => {
+    if (planId) window.history.replaceState(null, "", "/planner");
+    setTab(name);
+  };
   const [data, setData] = useState<PlannerData | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -78,6 +91,19 @@ export default function PlannerPage() {
         {!shared && !problem && <p className="pl-loading" role="status">Getting your day</p>}
         {shared && view === "Today" && <Today {...shared} reload={load} />}
         {shared && view === "My week" && <Week {...shared} />}
+        {shared && view === "Plans" && (
+          <>
+            <Heading title="Plans">
+              {planId && <button type="button" className="pl-link" onClick={() => setView("Plans")}>All plans</button>}
+            </Heading>
+            {shared.data.plans.length === 0 && <p className="pl-empty">Ask Ray to save a plan. It will appear here.</p>}
+            {planId && shared.data.plans.length > 0 && !shared.data.plans.some((p) => p.plan === planId) &&
+              <p className="pl-empty">I couldn’t find that plan.</p>}
+            {shared.data.plans.filter((plan) => !planId || plan.plan === planId).map((plan) =>
+              <PlanCard key={plan.plan} plan={plan} full={!!planId} />
+            )}
+          </>
+        )}
         {shared && view === "Projects" && <Projects {...shared} />}
         {shared && view === "Me" && <Me {...shared} />}
       </main>
@@ -170,7 +196,7 @@ function Today({ data, now, finish, busy, reload }: Shared & { reload: () => Pro
             <ul className="pl-jobs">
               {jobs.slice(0, 5).map((job) => (
                 <li key={job.id} data-state={job.state}>
-                  <Link href={job.conversation_id ? `/?conversation=${job.conversation_id}` : "/"}><b>{job.title}</b><small>{job.activity || describeJob(job).state}</small></Link>
+                  <Link href={job.kind === "plan" ? `/planner?plan=${job.id}` : job.conversation_id ? `/?conversation=${job.conversation_id}` : "/"}><b>{job.title}</b><small>{job.activity || describeJob(job).state}</small></Link>
                 </li>
               ))}
             </ul>

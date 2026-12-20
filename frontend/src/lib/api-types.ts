@@ -110,6 +110,23 @@ export interface paths {
         patch: operations["update_project_projects__project_id__patch"];
         trace?: never;
     };
+    "/planner/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saved Plans */
+        get: operations["saved_plans_planner_plans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/planner/extract": {
         parameters: {
             query?: never;
@@ -1870,6 +1887,75 @@ export interface components {
          * @enum {string}
          */
         PermissionMode: "ask" | "always_allow" | "never";
+        /** PlanRead */
+        PlanRead: {
+            /** Title */
+            title: string;
+            /** Goals */
+            goals?: string[];
+            /** Constraints */
+            constraints?: string[];
+            /** Decisions */
+            decisions?: string[];
+            /** Questions */
+            questions?: string[];
+            /** Tasks */
+            tasks: components["schemas"]["PlanTask"][];
+            /**
+             * Plan
+             * Format: uuid
+             */
+            plan: string;
+            /** Version */
+            version: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "approved" | "started" | "done";
+            /** Link */
+            link: string;
+        };
+        /** PlanTask */
+        PlanTask: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /**
+             * Owner
+             * @default you
+             * @enum {string}
+             */
+            owner: "you" | "firstmate" | "worker";
+            /** Due */
+            due?: string | null;
+            /**
+             * Priority
+             * @default normal
+             * @enum {string}
+             */
+            priority: "high" | "normal" | "low";
+            /**
+             * Project
+             * @default
+             */
+            project: string;
+            /**
+             * Provider
+             * @default
+             */
+            provider: string;
+            /** Depends On */
+            depends_on?: string[];
+            /** Acceptance */
+            acceptance?: string[];
+        };
         /**
          * Policy
          * @description What the person decided about routing and allowances. Only they change it.
@@ -2827,6 +2913,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    saved_plans_planner_plans_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanRead"][];
                 };
             };
         };

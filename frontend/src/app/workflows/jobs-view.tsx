@@ -66,6 +66,7 @@ export function JobsView({ jobs: initial }: { jobs: Job[] }) {
                     {action.charAt(0).toUpperCase() + action.slice(1)}
                   </button>
                 ))}
+                {job.kind === "plan" && <Link className="text-button" href={`/planner?plan=${job.id}`}>Open plan</Link>}
                 {job.conversation_id && <Link className="text-button" href={`/?conversation=${job.conversation_id}`}>Open conversation</Link>}
               </div>
             </li>

@@ -9,6 +9,7 @@ import { useDashboard } from "@/components/dashboard-context";
 import { LivingCore } from "@/components/living-core";
 import { Inline, Markdown } from "@/components/markdown";
 import { MessageList } from "@/components/message-list";
+import { PlanCard, plansIn } from "@/components/plan-card";
 import { Sheet } from "@/components/sheet";
 import { AiOrchestrationOrbit, type OrbitNode } from "@/components/ui/ai-orchestration-orbit";
 import { UsageSheet } from "@/components/usage-sheet";
@@ -42,15 +43,43 @@ const FLOW: Record<ProviderActivity["phase"], OrbitNode["flow"]> = {
  *
  * Voice and text converge on the same chat state, so nothing here asks which one it was.
  */
-export function Stage({ restored, reading = false }: { restored: RestoredConversation | null; reading?: boolean }) {
+export function Stage({ restored, reading, visible }: {
+  restored: RestoredConversation | null;
+  reading: boolean;
+  visible: boolean;
+}) {
   const chat = useChat(restored ?? undefined);
   const { health, user, approvals, refreshApprovals, delegate, outcome, setOutcome } = useDashboard();
   const accounts = useProviders();
   const anchor = useRef<HTMLDivElement>(null);
-  const [picked, setPicked] = useState<string | null>(null);
-  const [typing, setTyping] = useState(false);
+  const [picked, setPicked] = useState<string | null>(() => sessionStorage.getItem("ray.account"));
+  const [typing, setTyping] = useState(() => sessionStorage.getItem("ray.typing") === "true");
   const [sheet, setSheet] = useState<"conversation" | "usage" | null>(reading ? "conversation" : null);
   const [menu, setMenu] = useState(false);
+  const [draft, setDraft] = useState("");
+  const { open, conversationId } = chat;
+
+  // A plain return keeps the live session. A job's explicit link opens its transcript.
+  useEffect(() => {
+    if (!visible || !reading || !restored) return;
+    open(restored);
+    setSheet("conversation");
+  }, [visible, reading, restored, open]);
+
+  // Keep only the id in this tab's URL. A reload gets the transcript from the backend.
+  useEffect(() => {
+    if (!visible) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("conversation");
+    url.searchParams.set("resume", conversationId ?? "new");
+    window.history.replaceState(null, "", url);
+  }, [visible, conversationId]);
+
+  useEffect(() => {
+    if (picked) sessionStorage.setItem("ray.account", picked);
+    else sessionStorage.removeItem("ray.account");
+    sessionStorage.setItem("ray.typing", String(typing));
+  }, [picked, typing]);
 
   // A request left unanswered steps back when the next question is asked, so it never
   // covers a new answer. It stays one tap away.
@@ -126,6 +155,7 @@ export function Stage({ restored, reading = false }: { restored: RestoredConvers
   }, [stop, chat]);
 
   useKeyboardShortcuts({
+    enabled: visible,
     onFocus: () => setTyping(true),
     onStop: () => {
       if (menu) setMenu(false);
@@ -154,6 +184,9 @@ export function Stage({ restored, reading = false }: { restored: RestoredConvers
   }, [accounts.providers, activity, notesReady, busy, notes, delegate]);
   const pickedProvider = accounts.providers.find((provider) => provider.name === picked);
   const active = voiceState !== "idle" && voiceState !== "armed";
+
+  // Leave the connections above alive, but release the canvas and modal focus.
+  if (!visible) return null;
 
   return (
     <main className="stage" data-state={state} data-typing={typing || undefined}>
@@ -212,6 +245,8 @@ export function Stage({ restored, reading = false }: { restored: RestoredConvers
         {typing ? (
           <TypeBox
             busy={busy}
+            value={draft}
+            setValue={setDraft}
             placeholder={pickedProvider ? `Ask ${pickedProvider.label}` : "Ask Ray"}
             onSend={(text) => say(text)}
             onStop={halt}
@@ -302,9 +337,8 @@ function Words({ chat, heard, state, name, outcome, problem }: {
   const last = chat.messages[chat.messages.length - 1];
   // Set after mount: the server does not know what time it is where the person is.
   const [hour, setHour] = useState<number | null>(null);
-  const [fresh, setFresh] = useState(true);
+
   useEffect(() => setHour(new Date().getHours()), []);
-  useEffect(() => { if (chat.sending) setFresh(false); }, [chat.sending]);
 
   if (state === "offline") return <p className="words-line">Ray is starting, or its backend has stopped.</p>;
   if (state === "listening") return <p className="words-line" data-quiet={heard === "" || undefined}>{heard === "" ? "Listening" : heard}</p>;
@@ -319,8 +353,7 @@ function Words({ chat, heard, state, name, outcome, problem }: {
     );
   }
   if (outcome !== null) return <div className="words-answer" tabIndex={0}><Markdown content={outcome} /></div>;
-  if (problem !== null && !chat.sending) return <p role="alert" className="words-line words-problem"><Inline text={problem} /></p>;
-  if (last?.role === "assistant" && last.error !== undefined && !fresh) {
+  if (last?.role === "assistant" && last.error !== undefined) {
     return (
       <p role="alert" className="words-line words-problem">
         <Inline text={last.error} />{" "}
@@ -328,11 +361,18 @@ function Words({ chat, heard, state, name, outcome, problem }: {
       </p>
     );
   }
-  // A conversation restored from last time is in the sheet, not shouted on arrival.
-  if (last?.role === "assistant" && !fresh) {
-    const short = last.content.length < 260 && !last.content.includes("\n");
-    return <div key={last.id} className="words-answer" data-short={short || undefined} tabIndex={short ? undefined : 0}><Markdown content={last.content} /></div>;
+  if (last?.role === "assistant") {
+    const plans = plansIn(last.trace);
+    const short = !plans.length && !problem && last.content.length < 260 && !last.content.includes("\n");
+    return (
+      <div key={last.id} className="words-answer" data-short={short || undefined} tabIndex={short ? undefined : 0}>
+        <Markdown content={last.content} />
+        {plans.map((plan) => <PlanCard key={plan.plan} plan={plan} />)}
+        {problem && <small className="quiet"><Inline text={problem} /></small>}
+      </div>
+    );
   }
+  if (problem !== null && !chat.sending) return <p role="alert" className="words-line words-problem"><Inline text={problem} /></p>;
   return <p className="words-line">{hour === null ? "\u00a0" : greeting(hour, name)}</p>;
 }
 
@@ -374,14 +414,15 @@ function Picked({ provider, notesReady, testing, error, onTest, onClear }: {
   );
 }
 
-function TypeBox({ busy, placeholder, onSend, onStop, onClose }: {
+function TypeBox({ busy, value, setValue, placeholder, onSend, onStop, onClose }: {
+  value: string;
+  setValue: (value: string) => void;
   busy: boolean;
   placeholder: string;
   onSend: (text: string) => void;
   onStop: () => void;
   onClose: () => void;
 }) {
-  const [value, setValue] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => input.current?.focus(), []);
   // Grow to fit a pasted paragraph instead of scrolling a one-line box.
@@ -449,7 +490,7 @@ function Menu({ onClose, onNew, armed, onArm, wakeWord, local }: {
       )}
       <hr />
       {["Planner", "Tasks", "Calendar", "Projects", "Memory", "Workflows", "Settings"].map((page) => (
-        <Link key={page} href={`/${page.toLowerCase()}`}>{page}</Link>
+        <Link key={page} onClick={onClose} href={`/${page.toLowerCase()}`}>{page}</Link>
       ))}
       <p>{local ? "Your voice is handled on this Mac." : "Your browser turns speech into text, and may send the audio to its maker to do it."}</p>
     </div>

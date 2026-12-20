@@ -8,10 +8,14 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from ray.core import plans
+from ray.db.session import get_session
 from ray.llm.base import CompletionRequest, LLMError, LLMMessage
 from ray.llm.registry import get_registry
 from ray.security.auth import get_current_user_id
+from ray.services import job_service
 from ray.voice.manager import get_voice_manager
 
 router = APIRouter(prefix="/planner", tags=["planner"])
@@ -26,6 +30,17 @@ List the tasks and events in it, and nothing that is not there. Reply with JSON 
 For a task, start is its deadline; use 23:59 when only a day was given. An event happens at a
 set time; without a stated end it lasts an hour. When the words do not settle the date, both
 are null. It is now {now}, in {zone}."""
+
+
+@router.get("/plans")
+async def saved_plans(
+    user_id: uuid.UUID = Depends(get_current_user_id), session: AsyncSession = Depends(get_session)
+) -> list[plans.PlanRead]:
+    done = await plans.completed(session, user_id)
+    return [
+        plans.read(job_service.to_read(job), done)
+        for job in await job_service.plan_jobs(session, user_id)
+    ]
 
 
 class ExtractRequest(BaseModel):
