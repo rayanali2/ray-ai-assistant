@@ -235,6 +235,7 @@ class Orchestrator:
         await session.commit()
         yield record(
             "memory",
+            conversation_id=str(conversation.id),
             count=len(memories),
             top_score=round(max((m.score for m in memories), default=0.0), 3),
             categories=sorted({m.category for m in memories}),
@@ -274,13 +275,16 @@ class Orchestrator:
             a.name for a in await agent_service.list_agents(session, request.user_id) if a.enabled
         }
         command = plan_turn.command(request.message) if not address.named else None
-        if asked or command:
+        if command:
+            specialists = RoutingDecision(agents=("planning",), mode="explicit", reason=command[0])
+        elif asked:
             specialists = RoutingDecision(agents=(), mode="explicit", reason=decision.reason)
         else:
             specialists = await self._router.decide(request.message, enabled=agents_enabled)
         try:
-            known = await provider_service.limits_of(session, decision.provider)
-            decision = await routing.settle(decision, known, self._providers)
+            if not command:
+                known = await provider_service.limits_of(session, decision.provider)
+                decision = await routing.settle(decision, known, self._providers)
         except LLMError as exc:
             yield ErrorEvent(message=f"{label_for(exc.provider)} {exc}.", retryable=False)
             return

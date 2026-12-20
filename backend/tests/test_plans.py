@@ -140,6 +140,8 @@ async def test_spoken_commands_follow_the_plan_without_starting_work(session, us
         )
         current = await plans.show(session, user_id)
         assert (current["plan"], current["status"]) == (saved.data["plan"], status)
+        if words == "Show my plan.":
+            assert "Prepare for CS exam" in events[-1].speech_text
         if words == "Start it":
             assert any(
                 isinstance(e, ApprovalEvent) and e.payload["plan"] == saved.data["plan"]
@@ -174,3 +176,28 @@ async def test_review_uses_authoritative_plan_for_delegate_and_pinned_account(
         assert "Retyped" not in prompt and json.loads(prompt.splitlines()[-1]) == saved.data
     missing = await manager.invoke(ctx, "providers.ask", {**args, "plan": str(uuid.uuid4())})
     assert not missing.ok and len(reviewer.calls) == 2
+
+
+async def test_missing_write_cannot_pass_as_done(session, user_id):
+    events = await _collect(
+        _orchestrator(FakeProvider(["Done!"])), session, _request(user_id, "Save the plan")
+    )
+    assert events[-1].speech_text == "I didn't save a plan this turn."
+    assert not await job_service.plan_jobs(session, user_id)
+
+
+async def test_review_by_id_uses_that_version_instead_of_a_newer_plan(session, user_id):
+    ctx = ToolContext(session=session, user_id=user_id)
+    manager = get_manager()
+    old = await manager.invoke(ctx, "plans.save", EXAM)
+    await manager.invoke(ctx, "plans.save", {**EXAM, "title": "Other plan"})
+    request = f"Ask Claude to review plan {old.data['plan']}"
+    assert plans.review_requested(request)
+    prompt = await plans.review_prompt(session, user_id, request)
+    assert json.loads(prompt.splitlines()[-1]) == old.data
+
+
+def test_missing_plan_title_and_deadline_alias():
+    plan = plans.parse({"tasks": {"title": "Study", "deadline": "2026-12-22"}})
+    assert plan.title == "Study"
+    assert plan.tasks[0].due.isoformat().startswith("2026-12-22T23:59")

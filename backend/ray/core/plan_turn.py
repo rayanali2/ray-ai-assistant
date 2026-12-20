@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import AsyncIterator
+from datetime import datetime
 
 from ray.agents.base import AgentFinished, AgentToken
 from ray.agents.speech import to_speech
@@ -34,8 +35,14 @@ def command(message: str) -> tuple[str, dict[str, object]] | None:
 
 _WRITES = {"plans.save", "plans.revise"}
 _PLAN = re.compile(r"\bplans?\b|\broadmap\b|\bbrain dump\b", re.I)
+_SAVE_REQUEST = re.compile(
+    r"\b(?:save|store|persist|keep|record|file|update|revise)\b[^.!?\n]{0,60}\bplan\b"
+    r"|\bturn (?:that|this|it) into a plan\b",
+    re.I,
+)
 _RECEIPT = re.compile(
-    r"\b(?:saved|stored|persisted|recorded|filed|logged|"
+    r"\b(?:saved(?! (?:plan|version)\b)|stored|persisted|recorded|filed|logged|"
+    r"(?:have|has|just|i|ve) saved|save (?:was |is )?(?:successful|complete)|"
     r"(?:added|updated|created|put|kept) [^.!?\n]{0,60}(?:plan|planner)|"
     r"written to|in (?:your |the )?planner|on file|on record)\b",
     re.I,
@@ -49,7 +56,8 @@ class Answer:
         self.results = results
         self.content = ""
         self.speech = ""
-        self.planning = bool(_PLAN.search(request))
+        self.save_requested = bool(_SAVE_REQUEST.search(request))
+        self.planning = bool(_PLAN.search(request)) or self.save_requested
         self.sent = ""
 
     async def stream(self, events: AsyncIterator[object]) -> AsyncIterator[TokenEvent]:
@@ -93,14 +101,26 @@ class Answer:
             if last.status == "pending_approval":
                 response = "I need your confirmation to start this plan."
             elif last.ok:
-                response = f"“{last.data['title']}” is {last.data['status']}."
+                status = {"draft": "a draft", "started": "under way"}.get(
+                    str(last.data["status"]), last.data["status"]
+                )
+                response = f"“{last.data['title']}” is {status}."
             else:
                 response = last.error
+        elif self.save_requested:
+            response = "I didn't save a plan this turn."
         elif (self.planning or plan_calls or _PLAN.search(self.content)) and (
             _RECEIPT.search(self.content) or _RECEIPT.search(self.speech)
         ):
             response = "I didn't save a plan this turn."
         if response:
             self.content = (self.sent + "\n\n" if self.sent else "") + response
-            self.speech = to_speech(self.content)
+            spoken = self.content
+            if plan_calls and plan_calls[-1].tool == "plans.show" and plan_calls[-1].ok:
+                tasks = plan_calls[-1].data.get("tasks")
+                if isinstance(tasks, list):
+                    for task in tasks:
+                        due = datetime.fromisoformat(task["due"]) if task.get("due") else None
+                        spoken += f" {task['title']}" + (f", due {due:%A, %B %d}." if due else ".")
+            self.speech = to_speech(spoken)
         return self.content[len(self.sent) :]

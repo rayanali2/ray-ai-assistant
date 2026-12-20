@@ -86,7 +86,9 @@ async def _ask(ctx: ToolContext, arguments: dict[str, object]) -> dict[str, obje
     entries = _entries(arguments.get("providers"))
     ref = str(arguments.get("plan") or arguments.get("plan_id") or "")
     if ref or plans.review_requested(ctx.request) or plans.review_requested(task):
-        task = await plans.review_prompt(ctx.session, ctx.user_id, ctx.request or task, ref)
+        task = await plans.review_prompt(
+            ctx.session, ctx.user_id, ctx.request or "Review the plan.", ref
+        )
     results = await asyncio.gather(*(ask_provider(entry, task) for entry in entries))
     return {"results": list(results)}
 

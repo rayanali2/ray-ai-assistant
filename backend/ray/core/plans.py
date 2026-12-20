@@ -66,6 +66,8 @@ def _normalize(data: dict[str, Any]) -> dict[str, Any]:
             for k, v in item.items()
             if v is not None and v != ""
         }
+        if "due" not in task and "deadline" in task:
+            task["due"] = task["deadline"]
         name = str(task.get("key") or task.get("title") or i)
         base = _slug(name) or f"task-{i}"
         key = base
@@ -102,6 +104,11 @@ def _normalize(data: dict[str, Any]) -> dict[str, Any]:
                 raise ServiceError(f"Several tasks match {ref!r}. Give them distinct keys.")
             resolved.extend(matches)
         task["depends_on"] = list(dict.fromkeys(resolved))
+    title = data.get("title")
+    if isinstance(title, str):
+        data["title"] = title.strip()
+    if not data.get("title") and tasks:
+        data["title"] = tasks[0].get("title")
     return {**data, "tasks": tasks}
 
 
@@ -190,6 +197,8 @@ def parse(arguments: dict[str, object]) -> Plan:
     except ValidationError as exc:
         first = exc.errors()[0]
         where = ".".join(str(part) for part in first["loc"])
+        if where == "tasks" and not arguments.get("tasks"):
+            raise ServiceError("Give the plan at least one task with a title.") from exc
         if where.endswith(".due"):
             raise ServiceError(
                 f"{where}: use an ISO date like 2026-12-22 or leave it empty."
@@ -252,7 +261,12 @@ async def show(session: AsyncSession, user_id: uuid.UUID, ref: str = "") -> dict
 
 def review_requested(message: str) -> bool:
     return bool(
-        re.search(r"\b(?:the|my|our|this|that) (?:saved |latest )?plan\b", message, re.I)
+        re.search(
+            r"\b(?:the|my|our|this|that) (?:saved |latest |current )?plan\b"
+            r"|\bplan [0-9a-f]{8}-",
+            message,
+            re.I,
+        )
         and re.search(
             r"\b(review|check|critique|evaluate|assess|feedback|look at|"
             r"second opinion|think of|think about)\b",
@@ -313,7 +327,6 @@ async def save(
             activity=f"Version {version}, waiting for you",
         )
     else:
-        version = 1
         job, created = await job_service.create(
             session,
             user_id,
