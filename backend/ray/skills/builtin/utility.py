@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import datetime
 import operator
+import re
 from collections.abc import Callable
 from zoneinfo import ZoneInfo
 
@@ -143,7 +144,9 @@ async def _calculator_compute(ctx: ToolContext, arguments: dict[str, object]) ->
     if not expression:
         raise ServiceError("expression is required.")
     try:
-        tree = ast.parse(expression, mode="eval")
+        # Leave standalone % to Python's remainder operator.
+        arithmetic = re.sub(r"%\s*of\b", " / 100 * ", expression, flags=re.IGNORECASE)
+        tree = ast.parse(arithmetic, mode="eval")
     except SyntaxError as exc:
         raise ServiceError(f"Could not parse expression: {exc}") from exc
     try:
@@ -226,7 +229,7 @@ _TOOLS: tuple[Tool, ...] = (
     ),
     Tool(
         name="calculator.compute",
-        description="Evaluate a simple arithmetic expression safely (+ - * / ^ %).",
+        description="Evaluate arithmetic with remainders (17 % 5) and percentages (15% of 80).",
         parameters={
             "type": "object",
             "properties": {
