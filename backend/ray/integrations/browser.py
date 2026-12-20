@@ -6,6 +6,7 @@ address is public, before and after any redirect, and the session is stopped aft
 """
 
 import asyncio
+import contextlib
 import ipaddress
 import json
 import re
@@ -34,9 +35,8 @@ _THEIRS = (
 )
 _READ = (
     "JSON.stringify({url: location.href, title: document.title, "
-    "text: document.body ? document.body.innerText : ''})"
+    "text: document.body ? document.body.innerText.slice(0, 20000) : ''})"
 )
-_FENCE = re.compile(r"```[a-z]*\s*\n(.*?)\n\s*```", re.DOTALL)
 _UID = re.compile(r"^@?(\w[\w.:-]{0,39})$")
 _INTERNAL_NAMES = (".local", ".localhost", ".internal", ".lan", ".home", ".corp", ".home.arpa")
 
@@ -90,16 +90,13 @@ async def follow(url: str) -> str:
 
 
 def _object(text: str) -> dict[str, Any] | None:
-    """The object the page script printed, whatever the command wrapped around it."""
-    first, last = text.find("{"), text.rfind("}")
-    fenced = _FENCE.findall(text)
-    for candidate in (text.strip(), *fenced, text[first : last + 1] if 0 <= first < last else ""):
-        try:
-            value = json.loads(candidate)
-            if isinstance(value, str):
+    """The object the page script returned. The command prints it as ``result: "..."``, a
+    string inside a string."""
+    for line in text.splitlines():
+        value: Any = line.removeprefix("result: ")
+        with contextlib.suppress(ValueError):
+            while isinstance(value, str):
                 value = json.loads(value)
-        except ValueError:
-            continue
         if isinstance(value, dict) and "url" in value:
             return value
     return None
@@ -145,14 +142,7 @@ class Browser:
     async def _page(self) -> dict[str, Any]:
         """The page that is open: its address, title and visible text. Checked again here,
         because a redirect or a script may have taken it somewhere else."""
-        page = None
-        for script in (_READ, f"() => {_READ}"):  # whichever form the command takes
-            try:
-                page = _object(await self._axi("eval", script))
-            except ServiceError:
-                continue
-            if page is not None:
-                break
+        page = _object(await self._axi("eval", "--full", _READ))
         if page is None:
             raise ServiceError("The page was opened but its text could not be read.")
         await check_url(str(page["url"]))

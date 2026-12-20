@@ -163,10 +163,26 @@ class FirstMate:
         code, _, _ = await self._run("fm-control.sh", task, verb, seconds=90)
         return code == 0
 
-    async def start(self) -> None:
+    def _claude(self, model: str, effort: str) -> list[str]:
+        """Claude Code as this FirstMate opens it for its own workers: its home says with which
+        permissions. Bypassing them is never chosen from here."""
+        chosen = ""
+        if self.home is not None:
+            with contextlib.suppress(OSError):
+                chosen = (self.home / "config" / "claude-permission-mode").read_text().strip()
+        return [
+            "claude",
+            *(["--permission-mode", "auto"] if chosen == "auto" else []),
+            *(["--model", model] if model else []),
+            *(["--effort", effort] if effort else []),
+            _OPENING,
+        ]
+
+    async def start(self, *, model: str = "", effort: str = "", account: str = "") -> None:
         """Open FirstMate the way its own instructions do: an agent in its folder.
 
-        In tmux, so that it outlives Ray and the person can attach to it.
+        In tmux, so that it outlives Ray and the person can attach to it. ``account`` is the
+        folder of another Claude sign-in.
         """
         tmux = shutil.which("tmux")
         if tmux is None or not self.installed or self.code is None:
@@ -175,7 +191,9 @@ class FirstMate:
             return
         process = await asyncio.create_subprocess_exec(
             tmux, "new-session", "-d", "-s", SESSION, "-c", str(self.code),
-            "-e", f"FM_HOME={self.home}", "claude",
+            "-e", f"FM_HOME={self.home}",
+            *(["-e", f"CLAUDE_CONFIG_DIR={account}"] if account else []),
+            *self._claude(model, effort),
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.PIPE,
             env={k: v for k, v in os.environ.items() if not k.startswith("RAY_")},
@@ -186,6 +204,10 @@ class FirstMate:
 
 
 SESSION = "ray-firstmate"
+_OPENING = (
+    "Ray opened this session. Start it the usual way, then read your inbox and go on with "
+    "what is there."
+)
 
 
 def _rows(report: dict[str, object], key: str) -> list[dict[str, object]]:

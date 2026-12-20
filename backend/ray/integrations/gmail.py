@@ -95,8 +95,9 @@ def _pick(row: dict[str, Any], *names: str) -> str:
 
 
 def _headers(row: dict[str, Any]) -> dict[str, Any]:
-    """Some connectors keep from, subject and date in a list of name and value pairs."""
-    pairs = row.get("headers")
+    """A whole message keeps from, subject and date in a list of name and value pairs."""
+    inside = row.get("payload")
+    pairs = row.get("headers") or (inside.get("headers") if isinstance(inside, dict) else None)
     if not isinstance(pairs, list):
         return row
     named = {str(p.get("name", "")).lower(): p.get("value") for p in pairs if isinstance(p, dict)}
@@ -107,13 +108,29 @@ def summary(row: dict[str, Any]) -> dict[str, str]:
     row = _headers(row)
     return {
         "id": _pick(row, "id", "message_id", "messageId", "email_id"),
-        "from": scrub(_pick(row, "from", "sender", "from_address"), 120),
+        "from": scrub(_pick(row, "from", "from_", "sender", "from_address"), 120),
         "subject": scrub(_pick(row, "subject", "title"), 160),
-        "date": _pick(row, "date", "internal_date", "internalDate", "received_at", "timestamp"),
+        "date": _pick(
+            row, "date", "email_ts", "internal_date", "internalDate", "received_at", "timestamp"
+        ),
         "snippet": scrub(
             _pick(row, "snippet", "preview", "summary", "body_preview"), _SNIPPET_CHARS
         ),
     }
+
+
+def _parts(part: object, kind: str) -> list[str]:
+    """The text of every part of one kind, in order. Attachments have a file name."""
+    if not isinstance(part, dict):
+        return []
+    body = part.get("body")
+    text = body.get("content") if isinstance(body, dict) else None
+    mine = (
+        [text]
+        if isinstance(text, str) and part.get("mime_type") == kind and not part.get("filename")
+        else []
+    )
+    return [*mine, *(t for inner in part.get("parts") or [] for t in _parts(inner, kind))]
 
 
 def message(data: Any) -> dict[str, str]:
@@ -121,7 +138,11 @@ def message(data: Any) -> dict[str, str]:
     if not _pick(row, "id", "subject", "body", "text") and (rows := _rows(data)):
         row = rows[0]
     row = _headers(row)
-    body = _pick(row, "body", "text", "plain_text", "body_text", "content", "snippet")
+    whole = row.get("payload")
+    body = (
+        "\n".join(_parts(whole, "text/plain") or _parts(whole, "text/html"))
+        or _pick(row, "body", "text", "plain_text", "body_text", "content", "snippet")
+    )  # fmt: skip
     if not body and not row:
         body = str(data)
     return {**summary(row), "text": scrub(body, MAX_BODY_CHARS)}

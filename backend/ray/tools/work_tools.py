@@ -10,13 +10,14 @@ from datetime import datetime
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
-from ray.config import get_settings
+from ray.config import claude_profile_folders, get_settings
 from ray.core import night, plans
 from ray.core.jobs import get_runner
 from ray.domain.work import FINISHED, JobAction, JobKind
 from ray.integrations import inventory, itself
 from ray.integrations.codevisor import Codevisor
 from ray.integrations.firstmate import SESSION, FirstMate
+from ray.llm.catalog import BY_NAME, label_for
 from ray.schemas import WorkspaceWrite
 from ray.services import job_service, policy_service, space_service, workspace_service
 from ray.services.errors import ServiceError
@@ -206,15 +207,29 @@ async def _delegate(ctx: ToolContext, arguments: Args) -> Args:
     return await start_job(ctx, kind, arguments)
 
 
-async def _prepare_firstmate(_: ToolContext, __: Args) -> Args:
+async def _prepare_firstmate(ctx: ToolContext, _: Args) -> Args:
     mate = FirstMate()
     if (await mate.ready()).receiving:
         raise ServiceError("FirstMate is already running.")
-    return {"unfinished": await mate.unfinished()}
+    # It is opened in Claude Code, so a route to anything else keeps Claude's own defaults.
+    route = (await policy_service.read(ctx.session, ctx.user_id)).routes.get("coordinate")
+    claude = route is not None and route.provider.startswith("claude_")
+    return {
+        "unfinished": await mate.unfinished(),
+        "provider": route.provider if route and claude else "claude_cli",
+        "model": route.model if route and claude else "",
+        "effort": route.effort if route and claude else "",
+    }
 
 
-async def _start_firstmate(_: ToolContext, __: Args) -> Args:
-    await FirstMate().start()
+async def _start_firstmate(_: ToolContext, arguments: Args) -> Args:
+    folders = claude_profile_folders(get_settings().claude_profiles)
+    account = folders.get(_text(arguments, "provider"))
+    await FirstMate().start(
+        model=_text(arguments, "model"),
+        effort=_text(arguments, "effort"),
+        account=str(account or ""),
+    )
     return {"started": True, "see_it": f"tmux attach -t {SESSION}"}
 
 
@@ -225,7 +240,8 @@ def _firstmate_summary(arguments: Args) -> str:
         if isinstance(waiting, list) and waiting
         else ""
     )
-    return f"Start FirstMate in the background, on your Claude subscription.{also}"
+    on = label_for(_text(arguments, "provider") or "claude_cli")
+    return f"Start FirstMate in the background, on {on}.{also}"
 
 
 # -- Ray itself ---------------------------------------------------------------

@@ -298,3 +298,17 @@ def test_the_inventory_gives_names_and_never_how_a_server_is_started(tmp_path: P
     assert found["skills"] == ["review"]
     assert "s3cret" not in json.dumps(found)
     assert "Reads a diff" in json.dumps(inventory.find("diff", tmp_path))
+
+
+async def test_firstmate_opens_with_the_permissions_its_home_says(tmp_path) -> None:
+    home = tmp_path / "home"
+    (home / "config").mkdir(parents=True)
+    mate = FirstMate(tmp_path, home)
+    assert "--permission-mode" not in mate._claude("", "")
+    (home / "config" / "claude-permission-mode").write_text("bypass\n")
+    assert not any("permission" in part for part in mate._claude("sonnet", "medium"))
+    (home / "config" / "claude-permission-mode").write_text("auto\n")
+    command = mate._claude("sonnet", "medium")
+    assert command[:7] == [
+        "claude", "--permission-mode", "auto", "--model", "sonnet", "--effort", "medium",
+    ]  # fmt: skip

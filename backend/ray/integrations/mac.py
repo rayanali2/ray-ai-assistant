@@ -69,6 +69,8 @@ def _why(output: command.Output, report: object) -> str:
         said = str(error.get("message") if isinstance(error, dict) else error or "")
     said = said or output.err.strip() or output.out.strip() or f"peekaboo exited {output.code}"
     lowered = said.lower()
+    if "is locked" in lowered:
+        return "This Mac is locked, so its apps cannot be seen or used. Unlock it and try again."
     missing = [
         label
         for label, words in (
@@ -115,11 +117,14 @@ def _find(seen: Seen, target: str) -> dict[str, Any]:
 
 
 def _label(element: dict[str, Any]) -> str:
-    for key in ("label", "title", "value", "description", "placeholder", "text"):
-        value = element.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return ""
+    """What it is called, and what it holds when that is something else."""
+    name, value = "", element.get("value")
+    for key in ("label", "title", "description", "placeholder", "text"):
+        if isinstance(found := element.get(key), str) and found.strip():
+            name = found.strip()
+            break
+    held = value.strip() if isinstance(value, str) else ""
+    return f"{name}: {held}" if name and held and held != name else name or held
 
 
 def secure(element: dict[str, Any]) -> bool:
@@ -140,9 +145,7 @@ class Mac:
 
     async def _peekaboo(self, *arguments: str, seconds: float = 40) -> dict[str, Any]:
         if self.binary is None:
-            raise ServiceError(
-                "Peekaboo is not installed. Run `brew install steipete/tap/peekaboo`."
-            )
+            raise ServiceError("Peekaboo is not installed. Run `brew install peekaboo`.")
         return _json(await command.run([self.binary, *arguments, "--json"], seconds=seconds))
 
     async def apps(self) -> list[dict[str, str]]:
@@ -210,7 +213,12 @@ class Mac:
     async def _open(self, app: str, target: str, text: str) -> str:
         if target or text:
             raise ServiceError("open only starts the app. Use click, type, press or menu next.")
-        await self._peekaboo("app", "launch", app, "--foreground", "--wait-ready")
+        try:
+            await self._peekaboo("app", "launch", app, "--foreground", "--wait-ready")
+        except ServiceError:
+            # A slow app can be open without Peekaboo having seen its window yet.
+            if app.lower() not in {known["name"].lower() for known in await self.apps()}:
+                raise
         return f"{app} is open."
 
     async def _click(self, app: str, target: str, text: str) -> str:

@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ray.domain.enums import PermissionMode
-from ray.integrations import command
+from ray.integrations import command, mac
 from ray.integrations.mac import Mac, refuse
 from ray.services import tool_service
 from ray.services.errors import ServiceError
@@ -290,3 +290,9 @@ async def test_a_refused_app_never_reaches_an_approval_card(
     )
     assert result.status == "failed"
     assert "off limits" in result.error
+
+
+def test_a_locked_mac_is_not_called_a_missing_permission() -> None:
+    said = "Capture failed: Screen capture is unavailable while the macOS GUI session is locked."
+    why = mac._why(command.Output(1, "", ""), {"error": {"message": said}})
+    assert "locked" in why and "permission" not in why
