@@ -77,21 +77,25 @@ Say or type any of these to Ray.
 
 ## Not proven
 
-1. **A FirstMate worker finishing a task.** Starting, splitting into two worktrees, status and
-   cancel work. Workers then stop at Codex's or Claude's "do you trust this folder?" question,
-   which is yours to answer.
-2. **Clicking in other Mac apps.** Opening and reading work. The Mac was locked all night.
-3. **Your own voice through the microphone**, and the companion over full-screen apps.
+1. Your own voice through the microphone, with the new voices.
+2. Mac control when Ray is started from Ray.app rather than from a terminal.
+3. The companion's new look in its real window. Its tests pass.
+4. A FirstMate that is busy mid-turn when work arrives. Ray then waits and asks you.
 
-## Only you can do
+## Left for you
 
-- FirstMate: open `codex` once in each project it should work in, and answer the question.
-- Mac control: if Ray.app asks for Accessibility or Screen Recording, allow it.
-- Instinct: put `RAY_INSTINCT_CONTACT=<number>` in `.env`. Until then the message opens with no
-  recipient.
-- Stand-in: if Gemini's free allowance runs out, Ray says so and stops. Choose who may take
-  over in **Settings → Who does what**.
-- Claude: if paid extra usage is on in your Claude account, turn it off. Ray cannot.
+None of these block using Ray now.
+
+- **ChatGPT:** when its limit resets, choose ChatGPT again under **Settings → Who does what**
+  for Conversation, Using apps on this Mac, Planning, Implementation and Fixing Ray.
+- **Instinct:** add `RAY_INSTINCT_CONTACT=<number>` to `.env`. Until then the message opens with
+  no recipient.
+- **Ray.app:** if it asks for Accessibility or Screen Recording, allow it, or Mac control will
+  stop working when Ray is started from the app.
+- **Voice:** listen to the samples in `~/.local/share/ray-dev/voice-samples/` and pick one
+  under **Settings → Voice**.
+- **Memory:** testing added 3 memories. Look at them under Memory and delete any you don't want.
+- **Claude:** if paid extra usage is on in your Claude account, turn it off. Ray cannot.
 
 ## Worth knowing
 
