@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "electron .",
     "test": "node --test test/*.test.cjs",
+    "test:companion": "node test/companion.e2e.cjs",
     "dist:mac": "electron-builder --mac dmg zip --arm64 --x64",
     "dist:linux": "electron-builder --linux AppImage --x64"
   },
