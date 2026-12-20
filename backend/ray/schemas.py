@@ -627,3 +627,170 @@ class CompanionRead(BaseModel):
     """Unfinished, plus what finished within the last day."""
     approvals: list[CompanionApproval]
     workspace: str = ""
+
+
+# -- personal planner -------------------------------------------------------
+
+HabitSchedule = Literal["daily", "weekdays", "weekends", "weekly_3", "weekly_5"]
+RoutinePeriod = Literal["morning", "evening"]
+CourseColor = Literal["emerald", "teal", "lime", "mint", "amber", "sky"]
+
+
+class PlannerHabitCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    icon: str = Field(default="sparkles", max_length=40)
+    unit: str = Field(default="", max_length=40)
+    target_count: int = Field(default=1, ge=1, le=500)
+    schedule: HabitSchedule = "daily"
+    sort_order: int = Field(default=0, ge=0, le=1000)
+
+
+class PlannerHabitUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    icon: str | None = Field(default=None, max_length=40)
+    unit: str | None = Field(default=None, max_length=40)
+    target_count: int | None = Field(default=None, ge=1, le=500)
+    schedule: HabitSchedule | None = None
+    sort_order: int | None = Field(default=None, ge=0, le=1000)
+    archived: bool | None = None
+
+
+class PlannerHabitLogWrite(BaseModel):
+    log_date: date
+    count: int = Field(default=0, ge=0, le=500)
+    completed: bool | None = None
+    note: str = Field(default="", max_length=300)
+
+
+class PlannerHabitLogRead(ORMModel):
+    id: uuid.UUID
+    habit_id: uuid.UUID
+    log_date: date
+    count: int
+    completed: bool
+    note: str
+
+
+class PlannerHabitRead(ORMModel):
+    id: uuid.UUID
+    name: str
+    icon: str
+    unit: str
+    target_count: int
+    schedule: str
+    sort_order: int
+    archived: bool
+    current_streak: int = 0
+    best_streak: int = 0
+    logs: list[PlannerHabitLogRead] = Field(default_factory=list)
+
+
+class PlannerRoutineCreate(BaseModel):
+    period: RoutinePeriod
+    title: str = Field(min_length=1, max_length=160)
+    duration_minutes: int | None = Field(default=None, ge=1, le=480)
+    sort_order: int = Field(default=0, ge=0, le=1000)
+
+
+class PlannerRoutineUpdate(BaseModel):
+    period: RoutinePeriod | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    duration_minutes: int | None = Field(default=None, ge=1, le=480)
+    sort_order: int | None = Field(default=None, ge=0, le=1000)
+    archived: bool | None = None
+
+
+class PlannerRoutineLogWrite(BaseModel):
+    log_date: date
+    completed: bool
+
+
+class PlannerRoutineLogRead(ORMModel):
+    id: uuid.UUID
+    routine_id: uuid.UUID
+    log_date: date
+    completed: bool
+
+
+class PlannerRoutineRead(ORMModel):
+    id: uuid.UUID
+    period: str
+    title: str
+    duration_minutes: int | None
+    sort_order: int
+    archived: bool
+    logs: list[PlannerRoutineLogRead] = Field(default_factory=list)
+
+
+class PlannerCourseCreate(BaseModel):
+    code: str = Field(min_length=1, max_length=40)
+    name: str = Field(min_length=1, max_length=160)
+    term: str = Field(default="Winter 2027", max_length=40)
+    target_grade: str = Field(default="", max_length=20)
+    color: CourseColor = "emerald"
+
+
+class PlannerCourseUpdate(BaseModel):
+    code: str | None = Field(default=None, min_length=1, max_length=40)
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    term: str | None = Field(default=None, max_length=40)
+    target_grade: str | None = Field(default=None, max_length=20)
+    color: CourseColor | None = None
+    archived: bool | None = None
+
+
+class PlannerCourseRead(ORMModel):
+    id: uuid.UUID
+    code: str
+    name: str
+    term: str
+    target_grade: str
+    color: str
+    archived: bool
+
+
+class PlannerStudySessionCreate(BaseModel):
+    course_id: uuid.UUID | None = None
+    task_id: uuid.UUID | None = None
+    topic: str = Field(min_length=1, max_length=200)
+    duration_minutes: int = Field(ge=1, le=720)
+    session_date: date
+    notes: str = Field(default="", max_length=2_000)
+
+
+class PlannerStudySessionRead(ORMModel):
+    id: uuid.UUID
+    course_id: uuid.UUID | None
+    task_id: uuid.UUID | None
+    topic: str
+    duration_minutes: int
+    session_date: date
+    notes: str
+    created_at: datetime
+
+
+class PlannerGoalCreate(BaseModel):
+    content: str = Field(min_length=1, max_length=4_000)
+    importance: int = Field(default=4, ge=1, le=5)
+    project_id: uuid.UUID | None = None
+
+
+class PlannerDaySummary(BaseModel):
+    day: date
+    tasks_done: int
+    habits_done: int
+    habits_total: int
+    routines_done: int
+    routines_total: int
+    study_minutes: int
+
+
+class PlannerStateRead(BaseModel):
+    today: date
+    habits: list[PlannerHabitRead]
+    routines: list[PlannerRoutineRead]
+    courses: list[PlannerCourseRead]
+    study_sessions: list[PlannerStudySessionRead]
+    goals: list[MemoryRead]
+    project_memories: list[MemoryRead]
+    days: list[PlannerDaySummary]

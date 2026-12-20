@@ -147,6 +147,213 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/planner/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read State */
+        get: operations["read_state_planner_state_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/habits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Habit */
+        post: operations["create_habit_planner_habits_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/habits/{habit_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Habit */
+        delete: operations["delete_habit_planner_habits__habit_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Habit */
+        patch: operations["update_habit_planner_habits__habit_id__patch"];
+        trace?: never;
+    };
+    "/planner/habits/{habit_id}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Log Habit */
+        put: operations["log_habit_planner_habits__habit_id__log_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/routines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Routine */
+        post: operations["create_routine_planner_routines_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/routines/{routine_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Routine */
+        delete: operations["delete_routine_planner_routines__routine_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Routine */
+        patch: operations["update_routine_planner_routines__routine_id__patch"];
+        trace?: never;
+    };
+    "/planner/routines/{routine_id}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Log Routine */
+        put: operations["log_routine_planner_routines__routine_id__log_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/courses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Course */
+        post: operations["create_course_planner_courses_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/courses/{course_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Course */
+        delete: operations["delete_course_planner_courses__course_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Course */
+        patch: operations["update_course_planner_courses__course_id__patch"];
+        trace?: never;
+    };
+    "/planner/study-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Study Session */
+        post: operations["create_study_session_planner_study_sessions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/study-sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Study Session */
+        delete: operations["delete_study_session_planner_study_sessions__session_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Goal */
+        post: operations["create_goal_planner_goals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks": {
         parameters: {
             query?: never;
@@ -1830,6 +2037,373 @@ export interface components {
          * @enum {string}
          */
         PermissionMode: "ask" | "always_allow" | "never";
+        /** PlannerCourseCreate */
+        PlannerCourseCreate: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /**
+             * Term
+             * @default Winter 2027
+             */
+            term: string;
+            /**
+             * Target Grade
+             * @default
+             */
+            target_grade: string;
+            /**
+             * Color
+             * @default emerald
+             * @enum {string}
+             */
+            color: "emerald" | "teal" | "lime" | "mint" | "amber" | "sky";
+        };
+        /** PlannerCourseRead */
+        PlannerCourseRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /** Term */
+            term: string;
+            /** Target Grade */
+            target_grade: string;
+            /** Color */
+            color: string;
+            /** Archived */
+            archived: boolean;
+        };
+        /** PlannerCourseUpdate */
+        PlannerCourseUpdate: {
+            /** Code */
+            code?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Term */
+            term?: string | null;
+            /** Target Grade */
+            target_grade?: string | null;
+            /** Color */
+            color?: ("emerald" | "teal" | "lime" | "mint" | "amber" | "sky") | null;
+            /** Archived */
+            archived?: boolean | null;
+        };
+        /** PlannerDaySummary */
+        PlannerDaySummary: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Tasks Done */
+            tasks_done: number;
+            /** Habits Done */
+            habits_done: number;
+            /** Habits Total */
+            habits_total: number;
+            /** Routines Done */
+            routines_done: number;
+            /** Routines Total */
+            routines_total: number;
+            /** Study Minutes */
+            study_minutes: number;
+        };
+        /** PlannerGoalCreate */
+        PlannerGoalCreate: {
+            /** Content */
+            content: string;
+            /**
+             * Importance
+             * @default 4
+             */
+            importance: number;
+            /** Project Id */
+            project_id?: string | null;
+        };
+        /** PlannerHabitCreate */
+        PlannerHabitCreate: {
+            /** Name */
+            name: string;
+            /**
+             * Icon
+             * @default sparkles
+             */
+            icon: string;
+            /**
+             * Unit
+             * @default
+             */
+            unit: string;
+            /**
+             * Target Count
+             * @default 1
+             */
+            target_count: number;
+            /**
+             * Schedule
+             * @default daily
+             * @enum {string}
+             */
+            schedule: "daily" | "weekdays" | "weekends" | "weekly_3" | "weekly_5";
+            /**
+             * Sort Order
+             * @default 0
+             */
+            sort_order: number;
+        };
+        /** PlannerHabitLogRead */
+        PlannerHabitLogRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Habit Id
+             * Format: uuid
+             */
+            habit_id: string;
+            /**
+             * Log Date
+             * Format: date
+             */
+            log_date: string;
+            /** Count */
+            count: number;
+            /** Completed */
+            completed: boolean;
+            /** Note */
+            note: string;
+        };
+        /** PlannerHabitLogWrite */
+        PlannerHabitLogWrite: {
+            /**
+             * Log Date
+             * Format: date
+             */
+            log_date: string;
+            /**
+             * Count
+             * @default 0
+             */
+            count: number;
+            /** Completed */
+            completed?: boolean | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** PlannerHabitRead */
+        PlannerHabitRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Icon */
+            icon: string;
+            /** Unit */
+            unit: string;
+            /** Target Count */
+            target_count: number;
+            /** Schedule */
+            schedule: string;
+            /** Sort Order */
+            sort_order: number;
+            /** Archived */
+            archived: boolean;
+            /**
+             * Current Streak
+             * @default 0
+             */
+            current_streak: number;
+            /**
+             * Best Streak
+             * @default 0
+             */
+            best_streak: number;
+            /** Logs */
+            logs?: components["schemas"]["PlannerHabitLogRead"][];
+        };
+        /** PlannerHabitUpdate */
+        PlannerHabitUpdate: {
+            /** Name */
+            name?: string | null;
+            /** Icon */
+            icon?: string | null;
+            /** Unit */
+            unit?: string | null;
+            /** Target Count */
+            target_count?: number | null;
+            /** Schedule */
+            schedule?: ("daily" | "weekdays" | "weekends" | "weekly_3" | "weekly_5") | null;
+            /** Sort Order */
+            sort_order?: number | null;
+            /** Archived */
+            archived?: boolean | null;
+        };
+        /** PlannerRoutineCreate */
+        PlannerRoutineCreate: {
+            /**
+             * Period
+             * @enum {string}
+             */
+            period: "morning" | "evening";
+            /** Title */
+            title: string;
+            /** Duration Minutes */
+            duration_minutes?: number | null;
+            /**
+             * Sort Order
+             * @default 0
+             */
+            sort_order: number;
+        };
+        /** PlannerRoutineLogRead */
+        PlannerRoutineLogRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Routine Id
+             * Format: uuid
+             */
+            routine_id: string;
+            /**
+             * Log Date
+             * Format: date
+             */
+            log_date: string;
+            /** Completed */
+            completed: boolean;
+        };
+        /** PlannerRoutineLogWrite */
+        PlannerRoutineLogWrite: {
+            /**
+             * Log Date
+             * Format: date
+             */
+            log_date: string;
+            /** Completed */
+            completed: boolean;
+        };
+        /** PlannerRoutineRead */
+        PlannerRoutineRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Period */
+            period: string;
+            /** Title */
+            title: string;
+            /** Duration Minutes */
+            duration_minutes: number | null;
+            /** Sort Order */
+            sort_order: number;
+            /** Archived */
+            archived: boolean;
+            /** Logs */
+            logs?: components["schemas"]["PlannerRoutineLogRead"][];
+        };
+        /** PlannerRoutineUpdate */
+        PlannerRoutineUpdate: {
+            /** Period */
+            period?: ("morning" | "evening") | null;
+            /** Title */
+            title?: string | null;
+            /** Duration Minutes */
+            duration_minutes?: number | null;
+            /** Sort Order */
+            sort_order?: number | null;
+            /** Archived */
+            archived?: boolean | null;
+        };
+        /** PlannerStateRead */
+        PlannerStateRead: {
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /** Habits */
+            habits: components["schemas"]["PlannerHabitRead"][];
+            /** Routines */
+            routines: components["schemas"]["PlannerRoutineRead"][];
+            /** Courses */
+            courses: components["schemas"]["PlannerCourseRead"][];
+            /** Study Sessions */
+            study_sessions: components["schemas"]["PlannerStudySessionRead"][];
+            /** Goals */
+            goals: components["schemas"]["MemoryRead"][];
+            /** Project Memories */
+            project_memories: components["schemas"]["MemoryRead"][];
+            /** Days */
+            days: components["schemas"]["PlannerDaySummary"][];
+        };
+        /** PlannerStudySessionCreate */
+        PlannerStudySessionCreate: {
+            /** Course Id */
+            course_id?: string | null;
+            /** Task Id */
+            task_id?: string | null;
+            /** Topic */
+            topic: string;
+            /** Duration Minutes */
+            duration_minutes: number;
+            /**
+             * Session Date
+             * Format: date
+             */
+            session_date: string;
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+        };
+        /** PlannerStudySessionRead */
+        PlannerStudySessionRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Course Id */
+            course_id: string | null;
+            /** Task Id */
+            task_id: string | null;
+            /** Topic */
+            topic: string;
+            /** Duration Minutes */
+            duration_minutes: number;
+            /**
+             * Session Date
+             * Format: date
+             */
+            session_date: string;
+            /** Notes */
+            notes: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /**
          * Policy
          * @description What the person decided about routing and allowances. Only they change it.
@@ -2824,6 +3398,494 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Heard"];
+                };
+            };
+        };
+    };
+    read_state_planner_state_get: {
+        parameters: {
+            query?: {
+                days?: number;
+                anchor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannerStateRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_habit_planner_habits_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannerHabitCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannerHabitRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_habit_planner_habits__habit_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                habit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_habit_planner_habits__habit_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                habit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannerHabitUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannerHabitRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    log_habit_planner_habits__habit_id__log_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                habit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannerHabitLogWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannerHabitLogRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_routine_planner_routines_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannerRoutineCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannerRoutineRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_routine_planner_routines__routine_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                routine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_routine_planner_routines__routine_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                routine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannerRoutineUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannerRoutineRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    log_routine_planner_routines__routine_id__log_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                routine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannerRoutineLogWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannerRoutineLogRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_course_planner_courses_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannerCourseCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannerCourseRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_course_planner_courses__course_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_course_planner_courses__course_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannerCourseUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannerCourseRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_study_session_planner_study_sessions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannerStudySessionCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannerStudySessionRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_study_session_planner_study_sessions__session_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_goal_planner_goals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannerGoalCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
