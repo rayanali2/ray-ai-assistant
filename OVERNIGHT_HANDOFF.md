@@ -2,6 +2,10 @@
 
 Everything from the overnight brief and the follow-up list, in its current state.
 
+**Merged into `main`** through [pull request 29](https://github.com/rayanali2/ray-ai-assistant/pull/29),
+with every GitHub check passing. After the merge, all six accounts answered again and the
+original conversations, memories and tasks were all there.
+
 ## Try it
 
 1. Open **Ray.app**, or http://localhost:3000. If Ray is not running, run
@@ -79,8 +83,10 @@ Nothing was bought. Ray turns off Antigravity's paid credits for every request i
 | Lint, formatting, types, import rules | Clean |
 | Production build, migration on an empty database | Pass |
 
-**Voice:** a recorded question worked from speech to spoken answer. A person speaking into the
-Mac's own microphone through Ray.app is still to be confirmed.
+**Voice, in Ray.app with the Mac's own microphone:** permission, listening and the spoken
+answer worked. The first question was heard as German, because Ray guessed the language each
+time. It now expects English and uses a stronger model, which got 8 of 8 noisy recordings
+right. A person has not yet repeated the test since that fix.
 
 ## Your database is closed to your network
 
