@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ray import leftovers
 from ray.core.jobs import Handler, JobRunner, Outcome, Work
 from ray.db.session import get_sessionmaker
+from ray.integrations import sandbox
 from ray.services import job_service
 from ray.services.errors import ServiceError
 
@@ -259,6 +260,7 @@ async def test_work_that_has_not_stopped_is_not_said_to_have(
     assert (await reread(job.id)).state == "done"
 
 
+@pytest.mark.skipif(bool(os.environ.get(sandbox.NESTED)), reason="ps is not for the sandbox")
 def test_programs_a_dead_ray_left_are_ended() -> None:
     process = subprocess.Popen(["/bin/sleep", "60"], start_new_session=True)
     other = subprocess.Popen(["/bin/sleep", "60"], start_new_session=True)

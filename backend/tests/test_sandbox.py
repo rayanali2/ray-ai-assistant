@@ -104,3 +104,20 @@ def test_a_path_cannot_add_rules() -> None:
     rules = sandbox.profile(write=[Path('/tmp/a")) (allow network*) (x "')])
     assert "\n(allow network*)" not in rules
     assert '\\"' in rules
+
+
+@mac
+async def test_a_run_may_use_an_env_file_in_its_own_home_only(tmp_path: Path) -> None:
+    home, work = tmp_path / "home", tmp_path / "work"
+    home.mkdir()
+    work.mkdir()
+    (home / ".env").write_text("mine")
+    (work / ".env").write_text("theirs")
+    rules = sandbox.profile(write=[work, home], home=home)
+    for folder, readable in ((home, True), (work, False)):
+        process = await asyncio.create_subprocess_exec(
+            *sandbox.command(["/bin/cat", str(folder / ".env")], rules),
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        assert (await process.wait() == 0) is readable

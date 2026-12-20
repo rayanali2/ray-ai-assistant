@@ -778,6 +778,7 @@ async def test_unattended_work_is_off_by_default() -> None:
     assert Settings.model_fields["sleepytoken_binary"].default == ""
 
 
+@pytest.mark.skipif(bool(os.environ.get(sandbox.NESTED)), reason="no local network in the sandbox")
 async def test_the_proxy_carries_only_what_it_was_given(monkeypatch: pytest.MonkeyPatch) -> None:
     async def far(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         writer.write(b"echo:" + await reader.readexactly(4))

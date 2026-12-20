@@ -55,14 +55,16 @@ def profile(
     ports: Sequence[int] = (),
     listen: bool = False,
     run: Sequence[str] = (),
+    home: Path | None = None,
 ) -> str:
     """Seatbelt rules. The last matching rule wins, so exceptions come after refusals.
 
     ``read`` re-allows folders inside a private one. ``run`` re-allows a program that is
     normally refused, for a CLI that needs the keychain to sign in to its own account.
+    ``home`` is the empty home made for the run, where even a .env is the run's own.
     """
-    home = Path.home()
-    hidden = [home / name for name in _PRIVATE] + [Path(p).expanduser() for p in private]
+    person = Path.home()
+    hidden = [person / name for name in _PRIVATE] + [Path(p).expanduser() for p in private]
     opened = [Path(p).resolve() for p in (*write, *read)]
     rules = ["(version 1)", "(allow default)", "(deny file-write*)"]
     rules += [f"(deny file-read* (subpath {_quoted(path)}))" for path in hidden]
@@ -75,6 +77,8 @@ def profile(
     )
     rules.append('(deny file-read* (regex #"/\\.[eE][nN][vV](rc|RC)?(\\.[^/]+)?$"))')
     rules.append('(allow file-read* (regex #"/\\.env\\.example$"))')
+    if home is not None:
+        rules.append(f"(allow file-read* (subpath {_quoted(home.resolve())}))")
     rules += ["(deny network*)", "(deny appleevent-send)", "(deny job-creation)"]
     rules += ["(deny signal)", "(allow signal (target same-sandbox))"]
     rules += [f'(allow network-outbound (remote ip "localhost:{int(port)}"))' for port in ports]

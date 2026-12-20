@@ -13,6 +13,7 @@ def executable(path, body):
     path.chmod(0o755)
 
 
+@pytest.mark.skipif(bool(os.environ.get("RAY_ISOLATED")), reason="it opens programs")
 @pytest.mark.parametrize("tools", ["missing", "old-node", "ready"])
 def test_installer_bootstraps_and_reuses_tools(tmp_path, tools):
     home = tmp_path / "home"

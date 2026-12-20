@@ -137,10 +137,19 @@ async def run(directory: Path, wanted: Plan, home: Path, *, seconds: float = 900
         raise ServiceError("This computer cannot isolate the checks, so they were not run.")
     await asyncio.to_thread(home.mkdir, parents=True, exist_ok=True)
     async with _database(bool(wanted.database)) as port:
-        extra = {"NEXT_TELEMETRY_DISABLED": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+        extra = {
+            "NEXT_TELEMETRY_DISABLED": "1",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            # pnpm would fetch the version a project names, or install again when its own
+            # differs. There is no network here, and the files are not its to change.
+            "pnpm_config_pm_on_fail": "ignore",
+            "pnpm_config_verify_deps_before_run": "false",
+        }
         if port:
             extra[wanted.database] = f"postgresql+asyncpg://ray:ray@127.0.0.1:{port}/worker_test"
-        rules = sandbox.profile(write=[directory, home], ports=[port] if port else [], listen=True)
+        rules = sandbox.profile(
+            write=[directory, home], ports=[port] if port else [], listen=True, home=home
+        )
         environment = sandbox.environment(home, path=_path(), extra=extra)
         return [
             await _run(check, directory, environment, seconds=seconds, rules=rules)
