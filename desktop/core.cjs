@@ -40,8 +40,19 @@ function geminiEnvironment(key) {
   return key ? { RAY_GEMINI_API_KEY: key } : {};
 }
 
-function isLocal(url) {
-  try { return new URL(url).origin === ORIGIN; } catch { return false; }
+function isLocal(url, origin = ORIGIN) {
+  try { return new URL(url).origin === origin; } catch { return false; }
+}
+
+/**
+ * Where a test run keeps its files and finds its stand-in for Ray. Null in normal use, and
+ * always null in a packaged app, so nothing in the environment can redirect a real one.
+ */
+function testRun(env, packaged) {
+  const dir = env.RAY_DESKTOP_TEST_DIR;
+  if (packaged || !dir || !path.isAbsolute(dir)) return null;
+  const origin = env.RAY_DESKTOP_TEST_ORIGIN;
+  return { dir, origin: /^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(origin ?? "") ? origin : ORIGIN };
 }
 
 function externalURL(url) {
@@ -55,4 +66,4 @@ function windowBounds(saved, displays) {
   return { x: saved.x, y: saved.y, width: Math.max(800, Math.min(2560, saved.width)), height: Math.max(600, Math.min(1800, saved.height)) };
 }
 
-module.exports = { ORIGIN, isCheckout, readConfig, writeConfig, findCheckout, buildPath, isLocal, externalURL, windowBounds, geminiEnvironment };
+module.exports = { ORIGIN, isCheckout, readConfig, writeConfig, findCheckout, buildPath, isLocal, externalURL, windowBounds, geminiEnvironment, testRun };
