@@ -26,6 +26,7 @@ from ray.domain.enums import (
     TaskPriority,
     TaskStatus,
 )
+from ray.domain.work import JobAction, JobKind, JobState
 
 
 class ORMModel(BaseModel):
@@ -525,3 +526,98 @@ class IntegrationCheck(BaseModel):
 
 
 HealthResponse.model_rebuild()
+
+
+# -- workspaces and jobs ----------------------------------------------------
+
+
+class WorkspaceRead(ORMModel):
+    id: uuid.UUID
+    slug: str
+    name: str
+    kind: str
+    aliases: list[str]
+    project: str
+    note_folders: list[str]
+    guidance: str
+    preferences: dict[str, object]
+
+
+class WorkspaceWrite(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    kind: Literal["chat", "project", "school", "career", "research", "planning", "ray"] = "project"
+    aliases: list[str] = Field(default_factory=list, max_length=20)
+    project: str = Field(default="", max_length=120)
+    note_folders: list[str] = Field(default_factory=list, max_length=20)
+    guidance: str = Field(default="", max_length=4_000)
+    preferences: dict[str, str] = Field(default_factory=dict)
+
+
+class JobRead(ORMModel):
+    """One piece of delegated work. ``request`` is the person's own words."""
+
+    id: uuid.UUID
+    parent_id: uuid.UUID | None
+    conversation_id: uuid.UUID | None
+    workspace_id: uuid.UUID | None
+    kind: JobKind
+    title: str
+    request: str
+    contract: dict[str, object]
+    route: dict[str, object]
+    state: JobState
+    activity: str
+    attempts: int
+    external_system: str
+    external_id: str
+    directory: str
+    branch: str
+    result: str
+    evidence: dict[str, object]
+    error: str
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    actions: list[JobAction] = Field(default_factory=list)
+    """What can be done with it right now."""
+
+
+class CompanionAccount(BaseModel):
+    """One account's allowance, as small as it can honestly be said."""
+
+    name: str
+    label: str
+    state: Literal["connected", "failing", "untested", "not_set_up"]
+    short: LimitRead | None = None
+    week: LimitRead | None = None
+    """None means unknown. It never means nothing is left."""
+
+
+class CompanionJob(BaseModel):
+    id: uuid.UUID
+    title: str
+    provider: str
+    state: JobState
+    activity: str
+    updated_at: datetime
+    actions: list[JobAction]
+
+
+class CompanionApproval(BaseModel):
+    id: uuid.UUID
+    tool: str
+    summary: str
+    consequence: str
+    created_at: datetime
+
+
+class CompanionRead(BaseModel):
+    """Everything the desktop companion shows. Message contents are never in it."""
+
+    generated_at: datetime
+    accounts: list[CompanionAccount]
+    jobs: list[CompanionJob]
+    """Unfinished, plus what finished within the last day."""
+    approvals: list[CompanionApproval]
+    workspace: str = ""

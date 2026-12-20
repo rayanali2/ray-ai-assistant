@@ -23,9 +23,11 @@ from ray.api.routes import (
     tools,
     user,
     voice,
+    work,
     workflows,
 )
 from ray.config import get_settings
+from ray.core.jobs import dispose_runner, get_runner
 from ray.core.scheduler import start_scheduler, stop_scheduler
 from ray.db.session import dispose_engine
 from ray.llm.registry import dispose_registry, get_registry
@@ -48,9 +50,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     ]
     log.info("ray.startup", env=settings.env, llm_chain=chain)
     get_registry().on_call = provider_service.remember
+    await get_runner().recover()
     start_scheduler()
     yield
     await stop_scheduler()
+    await get_runner().drain()
+    dispose_runner()
     await provider_service.settle()
     await dispose_registry()
     await dispose_engine()
@@ -101,6 +106,7 @@ def create_app() -> FastAPI:
     app.include_router(integrations.router, dependencies=protected)
     app.include_router(system.router, dependencies=protected)
     app.include_router(workflows.router, dependencies=protected)
+    app.include_router(work.router, dependencies=protected)
     # Voice has its own query-param auth because WebSocket browsers cannot set
     # arbitrary headers. It still verifies the API token before accepting.
     app.include_router(voice.router)
