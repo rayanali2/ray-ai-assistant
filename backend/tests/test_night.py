@@ -31,8 +31,8 @@ from ray.services.errors import ServiceError
 SECRET = "ghp_" + "a1B2c3D4e5F6g7H8i9J0"
 CLAUDE = "claude_cli"
 SHELL = (
-    "/bin/sh", "/bin/bash", "/bin/cat", "/bin/ls", "/bin/sleep", "/bin/mv", "/usr/bin/touch",
-    "/usr/bin/curl", "/usr/bin/nc", "/usr/bin/env",
+    "/bin/sh", "/bin/bash", "/bin/cat", "/bin/ls", "/bin/sleep", "/bin/mv", "/bin/ln",
+    "/bin/mkdir", "/usr/bin/touch", "/usr/bin/curl", "/usr/bin/nc", "/usr/bin/env",
 )  # fmt: skip
 
 
@@ -318,6 +318,8 @@ async def test_an_agent_cannot_leave_its_folder(place: Place) -> None:
             "set a git filter": "echo '[core]' >> .git/config",
             "added a git hook": "mkdir -p .git/hooks && echo x > .git/hooks/pre-commit",
             "moved git away": "mv .git .git2",
+            "swapped a folder Ray uses": "mv ../state ../old-state",
+            "put a link where Ray writes": f"mv ../home ../temp/h && ln -s '{vault}' ../home",
             "signalled Ray": f"kill -0 {os.getpid()}",
             "reached an address": "curl -sS -m 3 --noproxy '*' https://1.1.1.1",
             "reached a host directly": "curl -sS -m 3 --noproxy '*' https://example.com",
@@ -362,6 +364,32 @@ async def test_nothing_of_rays_environment_reaches_the_agent(place: Place) -> No
     seen = (place.folder(job).checkout / "seen.txt").read_text()
     assert "leaked" not in seen
     assert f"HOME={place.folder(job).home}" in seen
+
+
+@real
+async def test_links_left_behind_lead_nowhere(place: Place) -> None:
+    """Ray reads and prepares these folders from outside the sandbox."""
+    vault = place.root / "vault"
+    (vault / "Keychains").mkdir(parents=True)
+    (vault / "Keychains" / "login.keychain-db").write_text("precious")
+    (vault / "note.md").write_text("hunter2")
+    place.agent(
+        f"ln -s '{vault}' \"$HOME/Library\"; ln -s '{vault}/note.md' DONE.md;"
+        f"ln -s '{vault}' ../out/9999; echo x > birds.txt; exit 1"
+    )
+    job = await place.add()
+    folder = place.folder(job)
+    after = await place.run(job)
+    assert "hunter2" not in after.model_dump_json()
+    assert folder.read(folder.checkout / "DONE.md") == ""
+    assert (folder.home / "Library").is_symlink(), "or this proves nothing"
+
+    await folder.prepare(place.project, title="T", request="x", spec="x")
+    agent = sleepytoken.agent_for(CLAUDE)
+    keychain = sleepytoken.Agent(agent.provider, agent.command, agent.hosts, agent.programs, True)
+    run = await sleepytoken.start(folder, keychain, minutes=1, egress={})
+    await run.stop()
+    assert (vault / "Keychains" / "login.keychain-db").read_text() == "precious"
 
 
 @real

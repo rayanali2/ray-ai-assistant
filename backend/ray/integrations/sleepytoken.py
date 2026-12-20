@@ -188,8 +188,13 @@ class Folder:
         """Make the checkout, or keep the one an earlier run left, and write the task."""
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.root.chmod(0o700)
-        for path in (self.home, self.state, self.out, self.temp):
-            path.mkdir(exist_ok=True, mode=0o700)
+        for path in (self.home, self.state, self.temp):
+            # Made anew each time. A link an agent left in one would lead Ray, which is not
+            # in a sandbox, to wherever it points.
+            if path.exists():
+                await asyncio.to_thread(shutil.rmtree, path)
+            path.mkdir(mode=0o700)
+        self.out.mkdir(exist_ok=True, mode=0o700)
         if not self.checkout.is_dir():
             await self._clone(repository)
         # Left by a git that was killed. Nothing else is using this folder by now.
@@ -233,21 +238,45 @@ class Folder:
 
     def events(self) -> list[dict[str, str]]:
         """What SleepyToken logged in its latest run here."""
-        latest = self._latest("events.jsonl")
-        found = []
-        for line in latest.read_text(errors="replace").splitlines() if latest else []:
-            with contextlib.suppress(ValueError):
-                event = json.loads(line)
-                if isinstance(event, dict):
-                    found.append({key: str(value) for key, value in event.items()})
-        return found
+        events = _lines(self.read(self._latest("events.jsonl")))
+        return [{key: str(value) for key, value in event.items()} for event in events]
+
+    def last_result(self) -> dict[str, object]:
+        """What the agent's own log says of how its latest run ended, if it says so in JSON."""
+        logs = sorted((self.checkout / ".sleepytoken").glob("*.log"))
+        results = [
+            line
+            for line in _lines(self.read(logs[-1] if logs else None))
+            if line.get("type") == "result"
+        ]
+        return results[-1] if results else {}
+
+    def read(self, path: Path | None) -> str:
+        """A file the agent could have written. A link out of this folder is not followed."""
+        if path is None:
+            return ""
+        real = path.resolve()
+        if not real.is_relative_to(self.root.resolve()) or not real.is_file():
+            return ""
+        return real.read_text(errors="replace")
 
     def report(self) -> Path | None:
         return self._latest("REPORT.md")
 
     def _latest(self, name: str) -> Path | None:
-        found = [path for path in self.out.glob(f"*/{name}") if not path.is_symlink()]
+        inside = self.root.resolve()
+        found = [p for p in self.out.glob(f"*/{name}") if p.resolve().is_relative_to(inside)]
         return max(found, key=lambda path: path.stat().st_mtime, default=None)
+
+
+def _lines(text: str) -> list[dict[str, object]]:
+    found = []
+    for line in text.splitlines():
+        with contextlib.suppress(ValueError):
+            value = json.loads(line)
+            if isinstance(value, dict):
+                found.append(value)
+    return found
 
 
 def _private(path: Path, text: str) -> None:
@@ -288,6 +317,8 @@ def rules(folder: Folder, agent: Agent, *, sleepytoken: Path, ports: Sequence[in
     own_git = folder.checkout.resolve() / ".git"
     # A git setting can name a program to run, so the agent must not be able to write one.
     fixed = [own_git, own_git / "config", own_git / "config.worktree", own_git / "commondir"]
+    # Nor may it put something else where Ray expects one of these folders.
+    fixed += [path.resolve() for path in folder.writable]
     return "\n".join(
         [
             base,
@@ -314,6 +345,7 @@ def _environment(folder: Folder, agent: Agent, proxy: Mapping[str, str]) -> dict
         path=f"{_git_folder()}:/usr/bin:/bin",
         extra={
             "TMPDIR": str(folder.temp),
+            "CLAUDE_CODE_TMPDIR": str(folder.temp),
             "USER": os.environ.get("USER", ""),
             "SLEEPYTOKEN_HOME": str(folder.state),
             "SLEEPYTOKEN_NO_NOTIFY": "1",
@@ -686,7 +718,12 @@ async def _output(
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
-    output, error = await process.communicate()
+    try:
+        output, error = await process.communicate()
+    finally:
+        if process.returncode is None:
+            # Cancelled. Left alone, it would wait for ever for someone to read its output.
+            process.kill()
     if process.returncode and not command[0].endswith("/ps"):
         detail = error.decode(errors="replace").strip()[:200]
         raise ServiceError(f"{Path(command[0]).name} failed: {detail}")

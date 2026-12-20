@@ -397,6 +397,8 @@ async def carry_out(work: Work) -> Outcome:
         # Also when this was cancelled: what is done so far must survive it.
         await sleepytoken.checkpoint(folder)
         found = folder.report()
+        ended = folder.last_result()
+        evidence |= {key: ended[key] for key in ("num_turns", "duration_ms") if key in ended}
         evidence |= {
             "ended_at": datetime.now(UTC).isoformat(),
             "stopped": stopped,
@@ -411,9 +413,7 @@ async def carry_out(work: Work) -> Outcome:
             evidence["stopped"] = stopped
         if stopped:
             return Outcome("queued", f"{stopped} Its work is saved for the next run.", "", evidence)
-        failed = [event.get("msg", "") for event in folder.events() if event.get("kind") == "fail"]
-        reason = _clean(failed[-1]) if failed else "It ended without saying it was done."
-        return Outcome("failed", "The agent stopped early.", "", evidence, reason)
+        return Outcome("failed", "The agent stopped early.", "", evidence, _why(folder))
     return await _bring_back(work, folder, repository, checks, contract, evidence)
 
 
@@ -426,7 +426,7 @@ async def _bring_back(
     evidence: dict[str, Any],
 ) -> Outcome:
     """Put finished work on a branch, once nothing in it speaks against that."""
-    said = _clean((folder.checkout / "DONE.md").read_text(errors="replace")[:4000])
+    said = _clean(folder.read(folder.checkout / "DONE.md")[:4000])
     change = await sleepytoken.collect(folder, repository, f"{work.title}\n\nMade unattended.")
     if change is None:
         return Outcome("done", "Finished. Nothing needed to change.", said, evidence)
@@ -460,6 +460,15 @@ async def _bring_back(
         )
     checked = f" {len(results)} checks passed." if results else " Nothing has checked it."
     return Outcome("done", f"Finished on {branch}.{checked}", said, evidence)
+
+
+def _why(folder: sleepytoken.Folder) -> str:
+    """Why an agent that ended by itself had not finished."""
+    said = folder.last_result().get("result")
+    if isinstance(said, str) and said.strip():
+        return _clean(said)[:500]
+    failed = [event.get("msg", "") for event in folder.events() if event.get("kind") == "fail"]
+    return _clean(failed[-1]) if failed else "It ended without saying it was done."
 
 
 def _at_its_limit(folder: sleepytoken.Folder) -> bool:
@@ -677,7 +686,11 @@ async def _untouched_for() -> timedelta | None:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
         )  # fmt: skip
-        output, _ = await process.communicate()
+        try:
+            output, _ = await process.communicate()
+        finally:
+            if process.returncode is None:
+                process.kill()
     except OSError:
         return None
     times = [int(value) for value in re.findall(rb'"HIDIdleTime" = (\d+)', output)]
