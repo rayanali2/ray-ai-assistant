@@ -4,6 +4,37 @@
 Ray.app 0.3.0 is installed. Merged to `main` as `dd725c8` in
 [#31](https://github.com/rayanali2/ray-ai-assistant/pull/31), with CI passing.
 
+## Fixes from your testing, 2026-12-20 evening
+
+Every failure you hit was reproduced on the live Ray, fixed, and tried again there.
+
+| You saw | Now, checked on the live Ray |
+|---|---|
+| Gemini's free model answered everything | Each kind of work has its own account and model: conversation on ChatGPT (Astra, low effort), Mac actions on Astra, hard design on Claude Opus, research on Grok. Gemini only does small background jobs. When an allowance is spent, a stand-in takes over by itself: Claude for ChatGPT, Waterloo Claude for Claude, then Neon |
+| "Plan saved", but no plan | Saved on the first try and shown as a card. "Where is my plan?" answers at once. "Change the … task to Tuesday" asks which task when two match. "Approve it" works. Plans are in **Planner → Plans**. Ray can no longer claim a save that failed |
+| Waterloo Claude reviewed nothing | It gets the saved plan, and its review quoted your real tasks and dates |
+| "Calculator is not installed" | Ray opened Calculator, typed 25 × 17, and read **425** from its display before answering |
+| FirstMate never started | Ray woke the open FirstMate. Two workers each reported one real improvement, back in Ray, in about 2½ minutes. Nothing was changed |
+| Leaving the main screen cut replies off | The conversation lives above every screen and comes back after a reload |
+| Deep, generic voice | Five Kokoro voices (local, free, Apache-2.0). Emma is the default. Choose one under **Settings → Voice**. Samples are in `~/.local/share/ray-dev/voice-samples/` |
+| Planner incomplete | Today, Week, Month, Plans, School, Projects and Analytics. Routines and habits you set up yourself. No made-up data |
+| Companion ugly | Redesigned: account logos, small usage rings, Claude and Waterloo told apart, one microphone button |
+
+**For now, Ray uses Claude instead of ChatGPT,** to leave ChatGPT for your studying. To go
+back once its limit resets, choose ChatGPT under **Settings → Who does what** for
+Conversation, Using apps on this Mac, Planning, Implementation and Fixing Ray. ChatGPT
+remains the built-in default.
+
+Still not right:
+- ChatGPT through Codex sends its answer all at once, not word by word: about 5 seconds, or 12
+  with a tool. Claude starts in about 1 second.
+- Mac control works because Ray was started from a terminal that has Accessibility and Screen
+  Recording. Started from Ray.app, those permissions must be given to Ray.app.
+- If FirstMate is in the middle of a turn, Ray waits and then asks you, instead of waking it.
+- The new voice and the planner were not tried with your own microphone.
+- Instinct still needs its number in `.env` as `RAY_INSTINCT_CONTACT`.
+
+
 ## Use it now
 
 Say or type any of these to Ray.
