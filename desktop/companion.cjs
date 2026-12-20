@@ -1,7 +1,7 @@
 const { BrowserWindow, Menu, globalShortcut, ipcMain, powerMonitor, screen, session } = require("electron");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { companionBounds, nudge, outcomeOf, permitted, readMessage, readPayload, readPrefs, refreshDelay, signalOf, snap, viewOf } = require("./companion-core.cjs");
+const { companionBounds, nudge, outcomeOf, permitted, readMessage, readPayload, readPrefs, refreshDelay, snap, viewOf } = require("./companion-core.cjs");
 
 const HOTKEY = "Alt+Shift+Space";
 const PAGE = path.join(__dirname, "ui/companion.html");
@@ -49,7 +49,7 @@ function createCompanion({ origin, saved, save, openRay, talk, log, changed }) {
 
   function schedule() {
     clearTimeout(timer);
-    const working = Object.keys(state.acting).length > 0 || signalOf(state.snapshot, null) === "working" || (state.snapshot?.jobs ?? []).some((job) => job.state === "running" || job.state === "queued");
+    const working = Object.keys(state.acting).length > 0 || (state.snapshot?.jobs ?? []).some((job) => job.state === "running" || job.state === "queued");
     const delay = refreshDelay({ visible: alive() && win.isVisible(), awake: !asleep && !locked, expanded, working, failures });
     if (delay !== null) timer = setTimeout(() => void refresh(), delay);
   }
@@ -83,10 +83,11 @@ function createCompanion({ origin, saved, save, openRay, talk, log, changed }) {
     publish();
     // Approving runs the work itself, so the answer can take minutes. Ray's web app gives
     // up after five, so there is no sense in waiting longer.
-    const { status } = message.type === "approval"
+    const { status, data } = message.type === "approval"
       ? await call(`/approvals/${message.id}/${message.action}`, { method: "POST", body: { always_allow: false }, timeout: 295_000 })
       : await call(`/jobs/${message.id}/${message.action}`, { method: "POST", timeout: 30_000 });
-    state.outcome = outcomeOf(message, status);
+    // Without a reason in it, a server error is the web app losing touch, not Ray refusing.
+    state.outcome = outcomeOf(message, status >= 500 && typeof data?.detail !== "string" ? null : status);
     await refresh();
     const { [message.id]: _done, ...rest } = state.acting;
     state.acting = rest;

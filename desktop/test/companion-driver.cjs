@@ -20,7 +20,8 @@ BrowserWindow.prototype.setIgnoreMouseEvents = function note(value, options) { t
 // Someone may be using this Mac. Unless focus itself is being tested, take none of it.
 if (!process.env.RAY_DESKTOP_TEST_FOCUS) {
   BrowserWindow.prototype.focus = function quiet() { this.asked = true; };
-  BrowserWindow.prototype.show = BrowserWindow.prototype.showInactive;
+  // Ray's own window is large, so it is shown without being seen or getting in the way.
+  BrowserWindow.prototype.show = function quiet() { this.setOpacity(0); setIgnoreMouseEvents.call(this, true); this.showInactive(); };
   BrowserWindow.prototype.restore = function quiet() {};
 }
 

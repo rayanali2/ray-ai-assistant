@@ -41,7 +41,7 @@ const SCENES = {
 
 function createMock() {
   const mock = {
-    scene: SCENES.idle(), down: false, broken: false, approveDelay: 0, calls: [], heard: 0,
+    scene: SCENES.idle(), down: false, broken: false, approveDelay: 0, lost: false, calls: [], heard: 0,
     set(name) { mock.scene = SCENES[name](); },
     count: (path) => mock.calls.filter((item) => item.path === path).length,
   };
@@ -66,6 +66,7 @@ function createMock() {
       }
       const [, , kind, id, action] = path.split("/");
       if (kind === "approvals") {
+        if (mock.lost) { response.writeHead(500); response.end("Internal Server Error"); return; }
         if (action === "approve") await new Promise((done) => setTimeout(done, mock.approveDelay));
         const known = mock.scene.approvals.some((item) => item.id === id);
         mock.scene.approvals = mock.scene.approvals.filter((item) => item.id !== id);

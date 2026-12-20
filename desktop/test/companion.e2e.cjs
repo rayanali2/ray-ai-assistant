@@ -2,8 +2,8 @@
  * Drives a real Ray against a stand-in for its web app: `pnpm test:companion`.
  * `--shots <folder>` also saves a picture of every state, at 1x and 2x.
  *
- * It has its own folder and port, and starts none of Ray's services. Windows do appear on
- * screen, but they take no focus unless RAY_DESKTOP_TEST_FOCUS=1, which also tests focus.
+ * It has its own folder and port, and starts none of Ray's services. The companion does appear
+ * on screen, but takes no focus unless RAY_DESKTOP_TEST_FOCUS=1, which also tests focus.
  */
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -122,6 +122,10 @@ async function steps() {
       await ray.page(`void rayCompanion.approval("${uuid(77)}", "reject", false)`);
       await ray.has("nothing was done");
       assert.equal(mock.count(`/api/approvals/${uuid(77)}/reject`), 0);
+      mock.lost = true;
+      await ray.press(`reject:${uuid(101)}`);
+      await ray.has("No answer yet.");
+      mock.lost = false;
       await ray.press(`reject:${uuid(101)}`);
       await ray.has("Rejected. It did not run.");
     });
