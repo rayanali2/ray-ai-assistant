@@ -125,6 +125,27 @@ waits for you. Claude or ChatGPT then works in a separate copy of your last comm
 its changes are left on a new `ray/…` branch for you to read. Ray never merges. Reading a
 project needs no approval.
 
+### Plans, background work and repairs
+
+* "Here is everything on my mind…" becomes one saved plan. Nothing starts until you approve.
+* Long work runs in the background and survives a restart. Ask "what is running?", or open
+  Workflows. Each job ends on its own branch with its checks listed.
+* "Fix your own …" makes Ray draft a repair of itself. Once the checks pass you can ask it to
+  activate the repair. To go back, ask Ray, or run `python3 .ray/recover rollback` in Ray's
+  folder if it will not open.
+* The **Planner** is in the "…" menu.
+
+| To use | Set in `.env` |
+|---|---|
+| A second Claude account | Sign in with `CLAUDE_CONFIG_DIR=<folder> claude auth login`, then `RAY_CLAUDE_PROFILES=<name>=<folder>` |
+| FirstMate | `RAY_FIRSTMATE_DIR=<its folder>`, and `RAY_FIRSTMATE_HOME` for a home of its own |
+| Codevisor | Nothing. Ray finds the installed app |
+| Gmail | Nothing. Connect Gmail in ChatGPT and sign in to Codex with that account |
+| Instinct | `RAY_INSTINCT_CONTACT=<number>`. Ray opens the message and you send it |
+
+Codex and Claude each ask once whether you trust a new project. Ray does not answer for you:
+open the program in that project once and decide.
+
 ### Your notes
 
 Set `RAY_OBSIDIAN_VAULT` to your vault. Ray searches it on this computer and adds a section

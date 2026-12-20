@@ -7,6 +7,22 @@ derive their app version from the `v*` tag independently.
 
 ## Unreleased
 
+* **Work that outlives a conversation.** Background jobs survive a restart, each on its own
+  branch, with your project's checks and a secret scan before they count as finished.
+* **Plans.** Say everything on your mind. Ray saves it as one plan, starts nothing until you
+  approve, and keeps the dates you gave.
+* **Planner** at `/planner`, in the "…" menu: the week, projects, your own tasks, and a brain
+  dump you type or speak.
+* **Ray repairs itself.** It drafts the change, has a coding account make it on a branch, runs
+  the checks, and activates it only when you approve. `scripts/ray-release` backs up the
+  database, goes back by itself if the new version is unhealthy, and can undo it later.
+* **Desktop companion**: a small window beside your other work that shows jobs and approvals.
+* Hand-offs to FirstMate and Codevisor, and several Claude accounts (`RAY_CLAUDE_PROFILES`).
+* Gmail search, read and draft through the Gmail connection of your ChatGPT account. Ray
+  cannot send.
+* Reading and, with approval, using other Mac apps and the browser.
+* Unattended work before a weekly allowance resets, off by default. See `docs/sleepytoken.md`.
+
 * **A new main screen.** One animated brain, the AI accounts in orbit around it, and the
   words being said. Listening, thinking, speaking and approval follow the real pipeline.
   Usage and conversation open over it. The telemetry panels and status bar are gone.
