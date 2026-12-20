@@ -72,7 +72,8 @@ def firstmate_brief(work: Work) -> str:
         f"How Ray follows this: start every task id with {prefix_for(work.id)}- and reply to "
         "this note once, saying which tasks you made or, if it needs none, the answer. Use "
         "separate workers where parts are independent. Open pull requests only if the task asks "
-        "for changes, never merge anything, and do not deploy or publish. Bring decisions back instead of guessing."
+        "for changes, never merge anything, and do not deploy or publish. Bring decisions back "
+        "instead of guessing."
     )
     return "\n\n".join(parts)
 
