@@ -140,6 +140,10 @@ class Settings(BaseSettings):
     firstmate_dir: str = ""
     firstmate_home: str = ""
 
+    # Where a message to Instinct is addressed, a phone number. Kept here, not in code.
+    # Empty opens the message without a recipient.
+    instinct_contact: str = ""
+
     # One attempt at a piece of work in a project.
     job_timeout_seconds: float = Field(default=2_400.0, gt=0)
 
