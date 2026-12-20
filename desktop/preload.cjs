@@ -1,6 +1,9 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
-if (location.origin === "http://127.0.0.1:3000") {
+// Only the main process can add this argument, and only for a test run.
+const origin = process.argv.find((item) => item.startsWith("--ray-test-origin="))?.slice(18) ?? "http://127.0.0.1:3000";
+
+if (location.origin === origin) {
   contextBridge.exposeInMainWorld("rayDesktop", {
     onListen(callback) {
       if (typeof callback !== "function") return () => {};
