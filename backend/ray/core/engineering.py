@@ -21,6 +21,8 @@ from ray.services.errors import ServiceError
 log = structlog.get_logger()
 
 WATCH_SECONDS = 20
+WAKE_POLLS = 9
+"""How many looks to wait for a woken FirstMate to read the note."""
 NOT_RUNNING = "firstmate"
 """In ``evidence.waiting_for``: the request is saved, and goes on by itself once
 FirstMate runs."""
@@ -91,7 +93,7 @@ async def follow_firstmate(work: Work) -> Outcome:
             f"Go on with the tasks "
             f"that start with {prefix_for(work.id)}-. They were paused from Ray.",
         )
-    last = ""
+    last, waited = "", 0
     while True:
         progress = await mate.progress(note, prefix_for(work.id))
         evidence["tasks"] = [
@@ -106,8 +108,25 @@ async def follow_firstmate(work: Work) -> Outcome:
             return ended
         ready = await mate.ready()
         if not ready.receiving and not any(t.state == "working" for t in progress.tasks):
+            if not progress.acknowledged and "woken" not in evidence:
+                # Idle at its prompt, FirstMate does not look at its inbox until it has a turn.
+                evidence["woken"] = await mate.wake(note)
+                await work.say(
+                    "Woke FirstMate's session to read it" if evidence["woken"]
+                    else "FirstMate is not waiting for input, so Ray could not wake it",
+                    evidence=evidence,
+                )  # fmt: skip
+            if evidence.get("woken") and not progress.acknowledged and waited < WAKE_POLLS:
+                waited += 1
+                await asyncio.sleep(WATCH_SECONDS)
+                continue
             evidence["waiting_for"] = NOT_RUNNING
-            return Outcome("needs_you", f"Saved for FirstMate. {ready.detail}", evidence=evidence)
+            said = (
+                "FirstMate was woken but has not read it yet"
+                if evidence.get("woken") and not progress.acknowledged
+                else "Saved for FirstMate"
+            )
+            return Outcome("needs_you", f"{said}. {ready.detail}", evidence=evidence)
         activity = _activity(progress)
         if activity != last:
             await work.say(activity, evidence=evidence)
@@ -142,6 +161,9 @@ def _ended(progress: Progress, evidence: dict[str, Any]) -> Outcome | None:
     links = [task.pull_request for task in progress.tasks if task.pull_request]
     evidence["pull_requests"] = links
     summary = progress.reply or "\n".join(f"{t.id}: {t.detail}" for t in progress.tasks)
+    if progress.outcomes:
+        found = "\n".join(f"{name}: {said}" for name, said in progress.outcomes)
+        summary = f"{summary}\n\nWhat the workers reported:\n{found}" if progress.reply else found
     if failed:
         return Outcome("needs_you", f"Failed: {', '.join(failed)}", summary, evidence)
     said = f"{len(links)} pull requests to review" if links else "Finished, with no pull request"
