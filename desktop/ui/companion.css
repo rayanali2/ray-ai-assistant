@@ -1,0 +1,127 @@
+:root {
+  color-scheme: dark;
+  --ground: #0c1210;
+  --raised: #111916;
+  --line: #24302b;
+  --ink: #e9ece7;
+  --muted: #87908a;
+  --forest: #5fae8a;
+  --deep: #1f4a3a;
+  --amber: #e8b04e;
+  --clay: #ea8468;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; color: var(--ink); cursor: default; user-select: none; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: start; cursor: default; }
+button:focus-visible, #detail:focus-visible { outline: 2px solid var(--forest); outline-offset: -2px; }
+#detail:focus-visible { outline-offset: -7px; border-radius: 18px; }
+svg { display: block; }
+
+/* The silhouette is drawn once, underneath. Everything else is clipped to the same line. */
+#silhouette { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#silhouette path { fill: var(--ground); stroke: var(--line); stroke-width: 1.5; }
+#shape { position: absolute; inset: 0; }
+#dot, #rail, #detail { position: absolute; transition: opacity 120ms linear, visibility 0s 120ms; }
+[data-edge=right] :is(#dot, #rail) { right: 0; }
+[data-edge=left] :is(#dot, #rail) { left: 0; }
+body:not([data-stage=dot]) #dot, [data-stage=dot] :is(#rail, #detail), [data-stage=rail] #detail { opacity: 0; visibility: hidden; }
+[data-stage=dot] #dot, body:not([data-stage=dot]) #rail, [data-stage=detail] #detail { transition: opacity 160ms linear 90ms, visibility 0s; }
+
+/* Collapsed. Each state has its own outline, so it reads without colour. */
+#dot { display: flex; align-items: center; touch-action: none; }
+[data-edge=right] #dot { flex-direction: row-reverse; }
+#dot-mark { display: grid; place-items: center; flex: none; height: 100%; }
+#peek { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; opacity: 0; padding-inline: 12px 2px; }
+[data-edge=left] #peek { padding-inline: 2px 12px; }
+[data-peek] #peek { opacity: 1; transition: opacity 140ms linear 90ms; }
+
+.mark { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
+.mark .solid { fill: currentColor; stroke: none; }
+.mark[data-mark=working], .mark[data-mark=idle], .mark[data-mark=done] { color: var(--forest); }
+.mark[data-mark=interrupted], .mark[data-mark=needs_you] { color: var(--amber); }
+.mark[data-mark=failed] { color: var(--clay); }
+.mark[data-mark=working] .solid { opacity: .42; transition: opacity 500ms linear; }
+.mark[data-mark=working] .solid.lit { opacity: 1; }
+.count { display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--amber); color: var(--ground); font-size: 11.5px; font-weight: 700; line-height: 1; }
+
+/* Rail */
+#rail { width: 104px; display: flex; flex-direction: column; padding: 8px; gap: 2px; touch-action: none; }
+.rail-top { display: flex; justify-content: space-between; margin-bottom: 2px; }
+.rail-top button { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); }
+.rail-top button:hover { color: var(--ink); background: var(--line); }
+.rail-top .mark { color: inherit; }
+#grip { cursor: grab; }
+[data-dragging], [data-dragging] * { cursor: grabbing !important; }
+.accounts { display: flex; flex-direction: column; gap: 2px; min-height: 46px; overflow-y: auto; scrollbar-width: none; border-block: 1px solid var(--line); padding-block: 4px; margin-block: 4px; }
+.row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 42px; padding: 5px 4px 5px 6px; border-radius: 10px; flex: none; }
+.row:hover { background: var(--raised); }
+.row[aria-expanded=true] { background: var(--line); }
+.row-icon { width: 18px; display: grid; place-items: center; flex: none; }
+.row-text { min-width: 0; line-height: 1.2; }
+.row-text > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-text b { font-size: 13px; font-weight: 600; }
+.row-text small { font-size: 10.5px; color: var(--muted); }
+.row[aria-expanded=true] small { color: var(--ink); }
+.row:disabled { opacity: .5; }
+.talk { background: var(--deep); }
+.talk:hover:not(:disabled) { background: #27604b; }
+.talk small { color: var(--ink); }
+.talk .mark, .open .mark { color: var(--ink); }
+
+/* Two levels that drain as an allowance is used: five hours, then the week. */
+.gauge { display: flex; gap: 4px; height: 28px; }
+.level { width: 6px; height: 100%; border-radius: 3px; background: var(--line); display: flex; align-items: flex-end; overflow: hidden; }
+.row:hover .level, .row[aria-expanded=true] .level { background: #3a4a43; }
+.level i { width: 100%; border-radius: 3px; background: var(--forest); }
+.level.low i { background: var(--amber); }
+.level.old i { opacity: .55; }
+.level.unknown, .row:hover .level.unknown, .row[aria-expanded=true] .level.unknown { background: none; border: 1px dashed var(--muted); }
+[data-stale] .gauge i { background: var(--muted); }
+[data-stale] .accounts b { color: var(--muted); }
+
+/* Detail */
+#detail { width: 300px; padding: 14px 16px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+#detail:focus:not(:focus-visible) { outline: none; }
+[data-edge=right] #detail { right: 104px; }
+[data-edge=left] #detail { left: 104px; }
+#detail[data-more] { mask-image: linear-gradient(#000 calc(100% - 44px), transparent calc(100% - 4px)); }
+h2 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+#detail p { margin: 0; }
+.head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.head small { flex: none; }
+#detail small, .quiet { font-size: 12px; color: var(--muted); }
+.item { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+.item h3 { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.facts { display: flex; align-items: center; gap: 5px; margin-top: 3px !important; min-width: 0; }
+.facts .mark { width: 13px; height: 13px; }
+.facts span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 5px !important; }
+.means { margin-top: 5px !important; color: var(--ink); }
+.buttons { display: flex; gap: 8px; margin-top: 10px; }
+[data-edge=left] #close .mark { transform: scaleX(-1); }
+.item > .buttons:first-child { margin-top: 0; }
+[data-stale] .mark[data-mark=working] { color: var(--muted); }
+.button { min-height: 28px; padding: 4px 12px; border-radius: 8px; border: 1px solid #52625a; font-size: 12.5px; font-weight: 500; }
+.button:hover:not(:disabled) { background: var(--line); }
+.button.primary { background: var(--deep); border-color: var(--forest); }
+.button.primary:hover:not(:disabled) { background: #27604b; }
+.button.grave { border-color: var(--clay); color: var(--clay); }
+.button:disabled { opacity: .5; }
+.confirm { margin-top: 10px; padding: 11px 12px 12px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line); }
+.confirm b { display: block; font-weight: 600; }
+.allowance { margin-top: 14px; }
+.allowance .head b { font-weight: 600; }
+.bar { height: 7px; border-radius: 4px; background: var(--line); margin: 6px 0 5px; overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 4px; background: var(--forest); }
+.bar.low i { background: var(--amber); }
+.bar.old i { opacity: .55; }
+.bar.unknown { background: none; border: 1px dashed var(--muted); }
+[data-stale] .bar i { background: var(--muted); }
+.notice { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px !important; }
+.notice .mark { margin-top: 1px; }
+#live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+@media (prefers-contrast: more) { :root { --muted: #b3bab5; --line: #4b5b53; } }

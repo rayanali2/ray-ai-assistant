@@ -4,10 +4,17 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { promisify } = require("node:util");
-const { ORIGIN, isCheckout, readConfig, writeConfig, findCheckout, buildPath, isLocal, externalURL, windowBounds, geminiEnvironment } = require("./core.cjs");
+const core = require("./core.cjs");
+const { createCompanion } = require("./companion.cjs");
+const { isCheckout, readConfig, writeConfig, findCheckout, buildPath, externalURL, windowBounds, geminiEnvironment } = core;
 
 app.setName("Ray");
-const configFile = path.join(app.getPath("appData"), "Ray", "config.json");
+// A test run has its own folder and never touches Ray's services, settings or checkout.
+const testing = core.testRun(process.env, app.isPackaged);
+if (testing) app.setPath("userData", testing.dir);
+const ORIGIN = testing?.origin ?? core.ORIGIN;
+const isLocal = (url) => core.isLocal(url, ORIGIN);
+const configFile = path.join(testing?.dir ?? path.join(app.getPath("appData"), "Ray"), "config.json");
 const logDir = path.join(path.dirname(configFile), "logs");
 fs.mkdirSync(logDir, { recursive: true });
 const logFile = path.join(logDir, "desktop.log");
@@ -17,6 +24,7 @@ let env = process.env;
 let mainWindow = null;
 let controlWindow = null;
 let tray = null;
+let companion = null;
 let busy = false;
 let quitting = false;
 let listenReady = false;
@@ -43,6 +51,7 @@ function saveConfig(update) {
 function resource(name) { return app.isPackaged ? path.join(process.resourcesPath, name) : path.join(__dirname, name === "install.sh" ? "../scripts/install.sh" : "../macos/Ray.app/Contents/Resources/icon.png"); }
 
 function run(command, args, { cwd = repo || os.homedir(), timeout = 120000, quiet = false, environment = {} } = {}) {
+  if (testing) return Promise.reject(new Error("A test run does not start anything."));
   if (repo && command === path.join(repo, "scripts/ray")) {
     args = ["run", "--python", "3.12", "python", command, ...args];
     command = "uv";
@@ -132,7 +141,7 @@ function showMain() {
     if (!allowed) { callback(false); return; }
     try { callback(process.platform !== "darwin" || await systemPreferences.askForMediaAccess("microphone")); } catch { callback(false); }
   });
-  mainWindow = new BrowserWindow({ ...windowBounds(config.window, screen.getAllDisplays()), minWidth: 800, minHeight: 600, backgroundColor: "#030a10", title: "Ray", titleBarStyle: "hiddenInset", webPreferences: { partition: "persist:ray", preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  mainWindow = new BrowserWindow({ ...windowBounds(config.window, screen.getAllDisplays()), minWidth: 800, minHeight: 600, backgroundColor: "#030a10", title: "Ray", titleBarStyle: "hiddenInset", webPreferences: { partition: "persist:ray", preload: path.join(__dirname, "preload.cjs"), ...(testing ? { additionalArguments: [`--ray-test-origin=${ORIGIN}`] } : {}), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   const wc = mainWindow.webContents;
   wc.setWindowOpenHandler(({ url }) => { if (externalURL(url) && !isLocal(url)) void shell.openExternal(url); return { action: "deny" }; });
   const navigate = (event, url) => { if (!isLocal(url)) { event.preventDefault(); if (externalURL(url)) void shell.openExternal(url); } };
@@ -145,7 +154,7 @@ function showMain() {
     if (!quitting) { event.preventDefault(); mainWindow.hide(); }
   });
   mainWindow.on("closed", () => { mainWindow = null; listenReady = false; });
-  wc.once("did-finish-load", () => { controlWindow?.close(); mainWindow?.show(); });
+  wc.once("did-finish-load", () => { controlWindow?.close(); mainWindow?.show(); void companion?.refresh(); });
   void mainWindow.loadURL(ORIGIN).catch((error) => log(`${error.message}\n`));
 }
 
@@ -172,6 +181,7 @@ async function operation(work) {
 }
 
 async function start() {
+  if (testing) { showMain(); return; }
   if (!repo) { controls("setup", "Connect your Ray checkout"); return; }
   controls();
   await ensureDocker();
@@ -226,9 +236,27 @@ async function stop() {
   await run(path.join(repo, "scripts/ray"), ["stop"]);
 }
 
+function openRay() { if (mainWindow) showMain(); else void operation(start); }
+
+/** Brings Ray forward and starts listening there. The microphone belongs to its window. */
+function talk() {
+  pendingListen = true;
+  openRay();
+  if (mainWindow && listenReady) { pendingListen = false; mainWindow.webContents.send("ray:listen"); }
+}
+
+function buildMenus() {
+  tray.setContextMenu(Menu.buildFromTemplate(menuItems()));
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: "Ray", submenu: [{ role: "about" }, ...menuItems()] },
+    { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" },
+  ]));
+}
+
 function menuItems() {
   return [
-    { label: "Show Ray", click: () => mainWindow ? showMain() : operation(start) },
+    { label: "Show Ray", click: openRay },
+    { label: "Companion", submenu: companion?.menu() ?? [] },
     { type: "separator" },
     { label: "Start services", click: () => operation(start) },
     { label: "Stop services", click: () => operation(stop) },
@@ -249,12 +277,9 @@ else {
     const image = nativeImage.createFromDataURL("data:image/png;base64," + fs.readFileSync(resource("icon.png")).toString("base64")).resize({ width: 18, height: 18 });
     tray = new Tray(image);
     tray.setToolTip("Ray — personal AI assistant");
-    tray.setContextMenu(Menu.buildFromTemplate(menuItems()));
-    tray.on("click", () => { if (mainWindow) showMain(); else void operation(start); });
-    Menu.setApplicationMenu(Menu.buildFromTemplate([
-      { label: "Ray", submenu: [{ role: "about" }, ...menuItems()] },
-      { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" },
-    ]));
+    tray.on("click", openRay);
+    companion = createCompanion({ origin: ORIGIN, saved: config.companion, save: (value) => saveConfig({ companion: value }), openRay, talk, log, changed: () => { if (companion && !quitting) buildMenus(); } });
+    buildMenus();
     ipcMain.on("ray:setup-ready", (event) => { if (event.sender === controlWindow?.webContents) publish(); });
     ipcMain.handle("ray:setup-action", async (event, action, key = "") => {
       if (event.sender !== controlWindow?.webContents) return;
@@ -272,12 +297,9 @@ else {
       listenReady = true;
       if (pendingListen) { pendingListen = false; event.sender.send("ray:listen"); }
     });
-    const shortcut = globalShortcut.register("CommandOrControl+Shift+Space", () => {
-      pendingListen = true;
-      if (mainWindow) { showMain(); if (listenReady) { pendingListen = false; mainWindow.webContents.send("ray:listen"); } }
-      else void operation(start);
-    });
+    const shortcut = globalShortcut.register("CommandOrControl+Shift+Space", talk);
     if (!shortcut) log("Could not register Cmd/Ctrl+Shift+Space; another application may own it.\n");
+    if (testing) return;
     controls();
     await loginEnvironment();
     repo = findCheckout(os.homedir(), config);
