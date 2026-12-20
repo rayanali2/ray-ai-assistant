@@ -260,9 +260,10 @@ def get_runner() -> JobRunner:
 
 def _install_handlers(runner: JobRunner) -> None:
     # Here, because each of them also starts jobs.
-    from ray.core import engineering, plans, work
+    from ray.core import engineering, night, plans, work
 
     runner.register("project", Handler(work.change_project))
+    runner.register(night.KIND, Handler(night.carry_out))
     runner.register("repair", Handler(work.change_project))
     runner.register("plan", Handler(lambda job: plans.carry_out(job, runner)))
     runner.register("firstmate", Handler(engineering.follow_firstmate, engineering.stop_firstmate))

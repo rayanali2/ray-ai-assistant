@@ -11,6 +11,7 @@ import uuid
 
 import structlog
 
+from ray.core import night
 from ray.core.jobs import get_runner
 from ray.db.session import get_sessionmaker
 from ray.services import workflow_service
@@ -34,6 +35,10 @@ async def _tick() -> None:
         await get_runner().tick()
     except Exception as exc:
         log.error("scheduler.tick_failed", error=str(exc))
+    try:
+        await night.tick()
+    except Exception as exc:
+        log.error("scheduler.night_failed", error=str(exc))
 
 
 async def _run_workflow(workflow_id: uuid.UUID) -> None:

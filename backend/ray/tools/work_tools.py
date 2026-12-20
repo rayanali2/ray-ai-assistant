@@ -6,16 +6,19 @@ anything outside Ray, is shown first.
 
 import asyncio
 import uuid
+from datetime import datetime
 from typing import Any, cast
+from zoneinfo import ZoneInfo
 
-from ray.core import plans
+from ray.config import get_settings
+from ray.core import night, plans
 from ray.core.jobs import get_runner
 from ray.domain.work import FINISHED, JobAction, JobKind
 from ray.integrations import inventory, itself
 from ray.integrations.codevisor import Codevisor
 from ray.integrations.firstmate import SESSION, FirstMate
 from ray.schemas import WorkspaceWrite
-from ray.services import job_service, space_service, workspace_service
+from ray.services import job_service, policy_service, space_service, workspace_service
 from ray.services.errors import ServiceError
 from ray.tools.manager import Tool, ToolContext
 from ray.tools.provider_tools import job_choices, start_job, who
@@ -317,6 +320,71 @@ async def _rollback(_: ToolContext, __: Args) -> Args:
     return {"restarting": True}
 
 
+# -- unattended work ----------------------------------------------------------
+
+
+async def _night(ctx: ToolContext, _: Args) -> Args:
+    ahead = await night.preview(ctx.session, ctx.user_id)
+    done = await night.report(ctx.session, ctx.user_id)
+    policy = await policy_service.read(ctx.session, ctx.user_id)
+    return {
+        "automatic": policy.night.enabled and not policy.night.paused,
+        "waiting": ahead.waiting,
+        "now": ahead.text,
+        "last_seven_days": done.text,
+    }
+
+
+async def _prepare_night_task(_: ToolContext, arguments: Args) -> Args:
+    project = await asyncio.to_thread(
+        workspace_service.find, _text(arguments, "project", need=True)
+    )
+    return {
+        "project": project.name,
+        "title": _text(arguments, "title", need=True)[:120],
+        "task": _text(arguments, "task", need=True),
+        "checks": arguments.get("checks") or [],
+        "paths": arguments.get("paths") or [],
+    }
+
+
+async def _night_task(ctx: ToolContext, arguments: Args) -> Args:
+    # This runs only after the person approved exactly this task.
+    job, new = await night.enqueue(
+        ctx.session,
+        ctx.user_id,
+        title=_text(arguments, "title", need=True),
+        request=_text(arguments, "task", need=True),
+        project=_text(arguments, "project", need=True),
+        approved=True,
+        checks=cast(list[str], arguments.get("checks") or []),
+        paths=cast(list[str], arguments.get("paths") or []),
+        conversation_id=ctx.conversation_id,
+        workspace_id=ctx.workspace_id,
+    )
+    return {"queued": job.title, "new": new}
+
+
+async def _prepare_night_run(ctx: ToolContext, arguments: Args) -> Args:
+    until = datetime.fromisoformat(_text(arguments, "until", need=True).replace("Z", "+00:00"))
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=ZoneInfo(get_settings().user_timezone))
+    ahead = await night.preview(ctx.session, ctx.user_id)
+    if ahead.task is None:
+        raise ServiceError("No approved task is waiting.")
+    return {"job": str(ahead.task.id), "title": ahead.task.title, "until": until.isoformat()}
+
+
+async def _night_run(ctx: ToolContext, arguments: Args) -> Args:
+    job = await night.start_now(
+        ctx.session,
+        ctx.user_id,
+        until=datetime.fromisoformat(_text(arguments, "until", need=True)),
+        job_id=uuid.UUID(_text(arguments, "job", need=True)),
+    )
+    return {"job": str(job.id), "title": job.title, "state": "running"}
+
+
 # -- what else is installed ---------------------------------------------------
 
 
@@ -527,6 +595,51 @@ WORK_TOOLS: tuple[Tool, ...] = (
         side_effect=True,
         standing_allow_eligible=False,
         summarise=lambda _: "Restart Ray on the version before the last change.",
+    ),
+    Tool(
+        name="night.status",
+        description="Unattended work: what is waiting, whether it could run now on the real "
+        "allowance, and what was finished.",
+        parameters=_schema(),
+        handler=_night,
+        timeout_seconds=90,
+    ),
+    Tool(
+        name="night.add",
+        description="Put one task on the backlog for unattended work before an allowance "
+        "resets. Asks the user first.",
+        parameters=_schema(
+            "title",
+            "project",
+            "task",
+            title=_STRING,
+            project=_STRING,
+            task=_about("What to do, complete enough to stand on its own."),
+            checks={**_LIST, "description": "Commands that must pass on the finished change."},
+            paths={**_LIST, "description": "Patterns the change must stay within."},
+        ),
+        handler=_night_task,
+        prepare=_prepare_night_task,
+        side_effect=True,
+        standing_allow_eligible=False,
+        summarise=lambda args: (
+            f"Let this run unattended in {args.get('project')}, on a branch "
+            f"of its own: {args.get('task')}"
+        ),
+    ),
+    Tool(
+        name="night.run",
+        description="Start the next approved backlog task now and stop by a given time. Asks "
+        "the user first.",
+        parameters=_schema("until", until=_about("ISO 8601 time to stop by.")),
+        handler=_night_run,
+        prepare=_prepare_night_run,
+        side_effect=True,
+        standing_allow_eligible=False,
+        summarise=lambda args: (
+            f"Work on “{args.get('title')}” unattended until {args.get('until')}"
+        ),
+        timeout_seconds=90,
     ),
     Tool(
         name="tools.inventory",

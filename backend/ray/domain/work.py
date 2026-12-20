@@ -88,6 +88,13 @@ class NightPolicy(BaseModel):
     release: dict[str, float] = Field(default_factory=dict)
     """Percent to leave unspent even in the last hours, by provider. Default 5."""
 
+    @field_validator("release")
+    @classmethod
+    def _percentages(cls, value: dict[str, float]) -> dict[str, float]:
+        if any(not 0 <= percent <= 100 for percent in value.values()):
+            raise ValueError("What is left unspent is a percentage from 0 to 100.")
+        return value
+
 
 class Policy(BaseModel):
     """What the person decided about routing and allowances. Only they change it."""

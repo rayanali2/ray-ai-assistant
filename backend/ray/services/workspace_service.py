@@ -186,7 +186,9 @@ async def _discard(repository: Path, directory: Path) -> None:
 
 
 def own_secrets() -> list[str]:
+    """Values of Ray's own that must never appear in work, a log excerpt or a commit."""
     settings = get_settings()
+    password = re.search(r"://[^:/@]+:([^@]+)@", settings.database_url)
     return [
         value
         for value in (
@@ -194,6 +196,7 @@ def own_secrets() -> list[str]:
             settings.gemini_api_key,
             settings.notion_token,
             settings.google_client_secret,
+            password[1] if password else "",
         )
         if value
     ]

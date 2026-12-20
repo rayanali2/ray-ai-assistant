@@ -35,6 +35,9 @@ _WORK = (
     "ray.repair",
     "ray.activate",
     "ray.rollback",
+    "night.status",
+    "night.add",
+    "night.run",
     "tools.inventory",
 )
 

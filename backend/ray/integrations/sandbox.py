@@ -75,7 +75,8 @@ def profile(
     )
     rules.append('(deny file-read* (regex #"/\\.env(\\.[a-z]+)?$"))')
     rules.append('(allow file-read* (regex #"/\\.env\\.example$"))')
-    rules += ["(deny network*)", "(deny appleevent-send)"]
+    rules += ["(deny network*)", "(deny appleevent-send)", "(deny job-creation)"]
+    rules += ["(deny signal)", "(allow signal (target same-sandbox))"]
     rules += [f'(allow network-outbound (remote ip "localhost:{int(port)}"))' for port in ports]
     if listen:
         rules.append('(allow network-bind (local ip "localhost:*"))')

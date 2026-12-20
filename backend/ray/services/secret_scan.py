@@ -7,11 +7,12 @@ _KINDS: tuple[tuple[str, str], ...] = (
     ("private key", r"-----BEGIN[ A-Z]*PRIVATE KEY-----"),
     ("AWS access key", r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
     ("Google API key", r"\bAIza[A-Za-z0-9_-]{30,}"),
-    ("GitHub token", r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})"),
+    ("GitHub token", r"\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{30,})"),
     ("Slack token", r"\bxox[abprs]-[A-Za-z0-9-]{10,}"),
-    ("AI provider key", r"\b(?:sk|pk|rk|xai)-[A-Za-z0-9_-]{20,}"),
+    ("AI provider key", r"\b(?:sk|pk|rk|xai)[-_][A-Za-z0-9_-]{16,}"),
     ("Notion token", r"\b(?:ntn|secret)_[A-Za-z0-9]{30,}"),
     ("GitLab token", r"\bglpat-[A-Za-z0-9_-]{18,}"),
+    ("password in an address", r"://[^\s/:@]+:[^\s/@]{6,}@"),
     ("signed token", r"\beyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}"),
 )
 _PATTERNS = tuple((name, re.compile(pattern)) for name, pattern in _KINDS)

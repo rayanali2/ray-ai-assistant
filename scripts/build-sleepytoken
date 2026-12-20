@@ -1,0 +1,82 @@
+#!/bin/bash
+# Build the pinned SleepyToken from source and install it where Ray looks for it.
+#
+#   scripts/build-sleepytoken WORK_DIR
+#
+# WORK_DIR is a folder you can delete afterwards. It receives the Rust toolchain, the
+# source and the build, so nothing is added to your shell, Homebrew or ~/.cargo.
+# Dependencies are downloaded first, checked against Cargo.lock. Compiling and testing
+# then run with no network and may write only inside WORK_DIR.
+
+set -euo pipefail
+
+COMMIT=8fe956732b9b8fd4f01bb099120e27cd9925b2bd
+REPOSITORY=https://github.com/erkamyaman/sleepytoken
+TOOLCHAIN=1.97.0
+
+[ $# -eq 1 ] || { sed -n '2,10p' "$0"; exit 2; }
+mkdir -p "$1"
+WORK="$(cd "$1" && pwd -P)"
+TOOLS="${RAY_DATA_DIR:-$HOME/.local/share/ray}/tools"
+TARGET="$TOOLS/sleepytoken-${COMMIT:0:7}"
+
+export RUSTUP_HOME="$WORK/rustup" CARGO_HOME="$WORK/cargo" CARGO_TARGET_DIR="$WORK/target"
+export PATH="$CARGO_HOME/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+if [ ! -x "$CARGO_HOME/bin/cargo" ]; then
+  HOST="$(uname -m | sed s/arm64/aarch64/)-apple-darwin"
+  BASE="https://static.rust-lang.org/rustup/dist/$HOST"
+  mkdir -p "$WORK/installer"
+  curl --proto '=https' --tlsv1.2 -fsS -o "$WORK/installer/rustup-init" "$BASE/rustup-init"
+  curl --proto '=https' --tlsv1.2 -fsS -o "$WORK/installer/sha256" "$BASE/rustup-init.sha256"
+  WANTED="$(awk '{print $1}' "$WORK/installer/sha256")"
+  GOT="$(shasum -a 256 "$WORK/installer/rustup-init" | awk '{print $1}')"
+  [ "$WANTED" = "$GOT" ] || { echo "The Rust installer does not match its checksum."; exit 1; }
+  chmod +x "$WORK/installer/rustup-init"
+  "$WORK/installer/rustup-init" -y --no-modify-path --profile minimal \
+    --default-toolchain "$TOOLCHAIN"
+fi
+
+SOURCE="$WORK/source"
+[ -d "$SOURCE/.git" ] || git clone --quiet "$REPOSITORY" "$SOURCE"
+git -C "$SOURCE" checkout --quiet --detach "$COMMIT"
+[ "$(git -C "$SOURCE" rev-parse HEAD)" = "$COMMIT" ]
+[ -z "$(git -C "$SOURCE" status --porcelain)" ] || { echo "The source was changed."; exit 1; }
+
+(cd "$SOURCE" && cargo fetch --locked)
+
+mkdir -p "$WORK/home" "$WORK/tmp"
+clean() {
+  env -i HOME="$WORK/home" TMPDIR="$WORK/tmp" PATH="$PATH" LANG=en_US.UTF-8 \
+    RUSTUP_HOME="$RUSTUP_HOME" CARGO_HOME="$CARGO_HOME" CARGO_TARGET_DIR="$CARGO_TARGET_DIR" \
+    SLEEPYTOKEN_NO_NOTIFY=1 GIT_CONFIG_GLOBAL="$WORK/home/.gitconfig" GIT_CONFIG_SYSTEM=/dev/null \
+    "$@"
+}
+isolated() {
+  clean /usr/bin/sandbox-exec -D WORK="$WORK" -D OWNER="$HOME" -p '(version 1)
+      (allow default)
+      (deny file-write*)
+      (allow file-write* (subpath (param "WORK")) (regex #"^/dev/"))
+      (deny file-read* (subpath (param "OWNER")))
+      (allow file-read* (subpath (param "WORK")))
+      (allow file-read-metadata)
+      (deny network*)
+      (allow network* (local ip "localhost:*"))
+      (allow network-outbound (remote ip "localhost:*"))' \
+    "$@"
+}
+isolated git config --global user.name build
+isolated git config --global user.email build@localhost
+
+cd "$SOURCE"
+isolated cargo test --locked --offline -- --skip runner::unix_tests
+# These look at processes with ps, which macOS does not run inside a sandbox.
+clean cargo test --locked --offline --bin sleepytoken -- runner::unix_tests
+isolated cargo build --release --locked --offline
+
+mkdir -p "$TARGET"
+install -m 755 "$CARGO_TARGET_DIR/release/sleepytoken" "$TARGET/sleepytoken"
+cp LICENSE "$TARGET/LICENSE"
+(cd "$TARGET" && shasum -a 256 sleepytoken > SHA256)
+echo "Installed $("$TARGET/sleepytoken" --version) at $TARGET"
+cat "$TARGET/SHA256"
