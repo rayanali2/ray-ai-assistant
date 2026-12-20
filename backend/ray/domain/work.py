@@ -1,5 +1,6 @@
 """The vocabulary of delegated work, shared by services, the runner and the API."""
 
+import uuid
 from datetime import time
 from typing import Literal
 
@@ -7,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 
 Intent = Literal["chat", "plan", "design", "code", "repair", "coordinate", "research"]
 Effort = Literal["low", "medium", "high", "xhigh"]
-JobKind = Literal["project", "repair", "firstmate", "night"]
+JobKind = Literal["project", "repair", "plan", "firstmate", "codevisor", "night"]
 JobState = Literal[
     "queued", "running", "paused", "interrupted", "needs_you", "done", "failed", "cancelled"
 ]
@@ -29,7 +30,8 @@ class Route(BaseModel):
 
 
 def _default_routes() -> dict[Intent, Route]:
-    # Aliases the CLIs resolve themselves, so a new model needs no change here.
+    # Aliases the CLIs resolve themselves, so a new model needs no change here. With no
+    # route for "chat", conversation stays with RAY_LLM_PROVIDER.
     return {
         "plan": Route(provider="codex_cli", effort="medium"),
         "design": Route(provider="claude_cli", model="opus", effort="high"),
@@ -38,6 +40,32 @@ def _default_routes() -> dict[Intent, Route]:
         "coordinate": Route(provider="claude_cli", model="sonnet", effort="medium"),
         "research": Route(provider="grok_cli", effort="medium"),
     }
+
+
+class RouteDecision(BaseModel):
+    """Who does this turn or job, with what, and why. One decision, stored as it was made."""
+
+    intent: Intent = "chat"
+    provider: str = ""
+    """A profile, not a vendor: two accounts with one vendor are two of these."""
+    model: str = ""
+    """The exact id given to the provider. Empty is the provider's own default."""
+    effort: str = ""
+    pinned: bool = False
+    """The person named it. Nobody else may do it."""
+    alternates: list[str] | None = None
+    workspace_id: uuid.UUID | None = None
+    workspace: str = ""
+    access: Literal["chat", "project", "night"] = "chat"
+    """What the work may touch: nothing but Ray's own approved tools, one separate
+    checkout, or an isolated copy with no network."""
+    context: list[str] = Field(default_factory=list)
+    """The notes it was given, by path."""
+    budget: str = ""
+    """The allowance left when it was decided, in words."""
+    session: str = ""
+    """The provider's own session or the job that can be continued."""
+    reason: str = ""
 
 
 class NightPolicy(BaseModel):

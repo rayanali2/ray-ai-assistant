@@ -11,6 +11,7 @@ import uuid
 
 import structlog
 
+from ray.core.jobs import get_runner
 from ray.db.session import get_sessionmaker
 from ray.services import workflow_service
 
@@ -30,6 +31,7 @@ async def _tick() -> None:
             task = asyncio.create_task(_run_workflow(workflow.id))
             _background.add(task)
             task.add_done_callback(_background.discard)
+        await get_runner().tick()
     except Exception as exc:
         log.error("scheduler.tick_failed", error=str(exc))
 

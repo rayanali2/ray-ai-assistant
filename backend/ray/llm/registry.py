@@ -8,6 +8,9 @@ Two ideas live here:
   down hands off to the next one, and every hand-off is announced through the activity
   sink so the person can see who failed and who answered instead.
 
+* **Only an allowance or a missing sign-in is handed on.** A crash, a timeout or a bad
+  answer is shown as what it is, so that the person decides whether to try again.
+
 A provider the person named is *pinned*: if it fails, the turn fails. Answering as
 someone else would be a lie about who was asked (ADR-0023).
 """
@@ -16,13 +19,13 @@ import time
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Literal, cast
 
 import structlog
 
-from ray.config import ProviderName, Settings, get_settings
+from ray.config import ProviderName, Settings, claude_profile_folders, get_settings
 from ray.llm.base import (
     Chunk,
     Completion,
@@ -30,8 +33,11 @@ from ray.llm.base import (
     LimitWindow,
     LLMError,
     LLMProvider,
+    ModelInfo,
+    NotSetUpError,
     ProviderInfo,
     ProviderUnavailableError,
+    RateLimitedError,
     Usage,
 )
 from ray.llm.catalog import CATALOG
@@ -71,7 +77,22 @@ class CallRecord:
 
 
 _activity: ContextVar[Callable[[Activity], None] | None] = ContextVar("activity", default=None)
-_pinned: ContextVar[ProviderName | None] = ContextVar("pinned", default=None)
+
+
+@dataclass(frozen=True)
+class Choice:
+    """Who answers, with which of its models, and how hard it thinks."""
+
+    provider: ProviderName
+    model: str = ""
+    effort: str = ""
+    pinned: bool = True
+    """Nobody else may answer. Otherwise this is who to try first."""
+    alternates: tuple[ProviderName, ...] | None = None
+    """Who may take over when the allowance is spent. None leaves it to the settings."""
+
+
+_choice: ContextVar[Choice | None] = ContextVar("choice", default=None)
 
 
 @contextmanager
@@ -85,17 +106,37 @@ def watching(sink: Callable[[Activity], None] | None) -> Iterator[None]:
 
 
 def pinned_provider() -> ProviderName | None:
-    return _pinned.get()
+    choice = _choice.get()
+    return choice.provider if choice and choice.pinned else None
 
 
 @contextmanager
-def pinned_to(provider: ProviderName | None) -> Iterator[None]:
-    """Answer only with ``provider`` inside this block; no substitute if it fails."""
-    token = _pinned.set(provider)
+def choosing(choice: Choice | None) -> Iterator[None]:
+    """Follow this choice inside the block."""
+    token = _choice.set(choice)
     try:
         yield
     finally:
-        _pinned.reset(token)
+        _choice.reset(token)
+
+
+@contextmanager
+def pinned_to(provider: ProviderName | None, model: str = "", effort: str = "") -> Iterator[None]:
+    """Answer only with ``provider`` inside this block; no substitute if it fails."""
+    with choosing(Choice(provider, model, effort) if provider else None):
+        yield
+
+
+def _asking(request: CompletionRequest, provider: str) -> CompletionRequest:
+    """The request with the chosen model and effort, which mean nothing to anyone else."""
+    choice = _choice.get()
+    if choice is None or choice.provider != provider:
+        return request
+    return replace(
+        request,
+        model=request.model or choice.model,
+        reasoning=request.reasoning or choice.effort,
+    )
 
 
 @dataclass(frozen=True)
@@ -112,7 +153,7 @@ def _build(name: ProviderName, settings: Settings) -> LLMProvider:
         return _build_cli(name, settings)
     if name == "gemini":
         if not settings.gemini_api_key:
-            raise ProviderUnavailableError("RAY_GEMINI_API_KEY is not set", provider="gemini")
+            raise NotSetUpError("RAY_GEMINI_API_KEY is not set", provider="gemini")
         from ray.llm.providers.gemini import GeminiProvider
 
         return GeminiProvider(
@@ -131,13 +172,15 @@ def _build(name: ProviderName, settings: Settings) -> LLMProvider:
 
 def _build_cli(name: ProviderName, settings: Settings) -> LLMProvider:
     quick, thorough = settings.cli_timeout_seconds, settings.delegation_timeout_seconds
-    if name == "claude_cli":
+    if name.startswith("claude_"):
         from ray.llm.providers.claude_cli import ClaudeCLIProvider
 
         return ClaudeCLIProvider(
             binary=settings.claude_cli_binary,
             model=settings.claude_cli_model,
             quick_model=settings.claude_cli_quick_model,
+            name=name,
+            config_dir=claude_profile_folders(settings.claude_profiles).get(name),
             timeout_seconds=quick,
             thorough_timeout=thorough,
         )
@@ -196,6 +239,7 @@ class ProviderRegistry:
         self._passed_over: dict[str, tuple[float, str]] = {}
         self._failures: dict[str, int] = {}
         self._limits: dict[str, tuple[LimitWindow, ...]] = {}
+        self._models: dict[str, tuple[float, list[ModelInfo]]] = {}
         self.on_call: Callable[[CallRecord], None] | None = None
         """Told about every finished call. The app points this at the usage ledger."""
 
@@ -216,15 +260,19 @@ class ProviderRegistry:
         ``mock`` is present only when it was chosen outright. Anything else would let
         a canned reply stand in for a model that failed.
         """
-        pinned = _pinned.get()
-        if pinned is not None:
-            return (pinned,)
+        choice = _choice.get()
+        if choice is not None and choice.pinned:
+            return (choice.provider,)
         settings = self._settings
         preferred = (settings.llm_router_provider if role == "router" else None) or (
             settings.llm_provider
         )
         if preferred == "mock":
             return ("mock",)
+        if choice is not None and role != "router":
+            preferred = choice.provider
+            if choice.alternates is not None:
+                return tuple(dict.fromkeys((preferred, *choice.alternates)))
         ordered = [
             preferred,
             *(
@@ -236,7 +284,9 @@ class ProviderRegistry:
         if settings.orchestration == "auto":
             # Ollama joins only if it was asked for: most machines do not run it, and
             # failing to reach it every turn would be noise.
-            ordered += [entry.name for entry in CATALOG if entry.name != "ollama"]
+            ordered += [
+                entry.name for entry in CATALOG if entry.name != "ollama" and not entry.account_of
+            ]
         return tuple(name for name in dict.fromkeys(ordered) if name != "mock")
 
     def register(self, name: ProviderName, provider: LLMProvider) -> None:
@@ -254,6 +304,14 @@ class ProviderRegistry:
         provider = _build(name, self._settings)
         self._instances[name] = provider
         return provider
+
+    async def models(self, name: ProviderName) -> list[ModelInfo]:
+        """The models this account lists, asked for at most once an hour."""
+        read_at, models = self._models.get(name, (0.0, []))
+        if not models or time.monotonic() - read_at > 3_600:
+            models = await self.get(name).list_models()
+            self._models[name] = (time.monotonic(), models)
+        return models
 
     def forgive(self, name: str) -> None:
         """Stop passing over a provider, because it is being tried deliberately."""
@@ -325,10 +383,10 @@ class ProviderRegistry:
         for provider in self._available(chain, on_degrade):
             call = _Call(self, provider, role)
             try:
-                completion = await provider.complete(request)
+                completion = await provider.complete(_asking(request, provider.name))
             except LLMError as exc:
                 last = self._handle(exc, provider, on_degrade, call)
-                if not exc.is_retryable:
+                if not _hands_over(exc):
                     raise
                 continue
             except BaseException:
@@ -367,7 +425,7 @@ class ProviderRegistry:
             started = False
             call = _Call(self, provider, role)
             try:
-                async for chunk in provider.stream(request):
+                async for chunk in provider.stream(_asking(request, provider.name)):
                     call.usage = chunk.usage or call.usage
                     call.limits = chunk.limits or call.limits
                     if not started and (chunk.text or chunk.tool_calls or chunk.is_final):
@@ -379,7 +437,7 @@ class ProviderRegistry:
                 return
             except LLMError as exc:
                 handled = self._handle(exc, provider, None if started else on_degrade, call)
-                if started or not exc.is_retryable:
+                if started or not _hands_over(exc):
                     raise
                 last = handled
             except BaseException:
@@ -405,7 +463,7 @@ class ProviderRegistry:
     ) -> LLMError:
         log.warning("llm.provider_failed", provider=provider.name, error=str(exc))
         call.failed(str(exc))
-        if exc.is_retryable:
+        if _hands_over(exc):
             count = self._failures.get(provider.name, 0)
             self._failures[provider.name] = count + 1
             wait = COOLDOWN_SECONDS[min(count, len(COOLDOWN_SECONDS) - 1)]
@@ -432,6 +490,11 @@ class ProviderRegistry:
         for provider in self._instances.values():
             await provider.aclose()
         self._instances.clear()
+
+
+def _hands_over(exc: LLMError) -> bool:
+    """Whether someone else may answer instead. A fault is not a reason: it is news."""
+    return isinstance(exc, RateLimitedError | NotSetUpError)
 
 
 class _Call:

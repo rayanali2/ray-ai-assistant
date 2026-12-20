@@ -84,13 +84,15 @@ class ObsidianAdapter(Adapter):
             },
         )
 
-    async def search(self, query: str, *, limit: int = 10) -> AdapterResult:
+    async def search(
+        self, query: str, *, limit: int = 10, folders: Sequence[str] = ()
+    ) -> AdapterResult:
         vault = self._vault()
         if not vault:
             return AdapterResult(ok=False, data={}, error="No vault configured.")
         index = open_vault(vault, self.exclude)
         await asyncio.to_thread(index.refresh)
-        found = await asyncio.to_thread(index.search, query, limit=limit)
+        found = await asyncio.to_thread(index.search, query, limit=limit, folders=folders)
         matches = [
             {
                 "path": item.path,

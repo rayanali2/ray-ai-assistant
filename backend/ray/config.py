@@ -5,6 +5,7 @@ secret ever lives in source.
 """
 
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal, get_args
@@ -22,6 +23,21 @@ def _parse_list(value: Any) -> Any:
             return json.loads(value)
         return [item.strip() for item in value.split(",") if item.strip()]
     return value
+
+
+def claude_profile_folders(profiles: list[str]) -> dict[str, Path]:
+    """Provider name to configuration folder, for each extra Claude account."""
+    folders: dict[str, Path] = {}
+    for profile in profiles:
+        name, _, folder = profile.partition("=")
+        key = re.sub(r"[^a-z0-9]+", "_", name.strip().lower()).strip("_")
+        if not key or not folder.strip() or len(key) > 24:
+            raise ValueError("Write each Claude profile as name=folder")
+        path = Path(folder.strip()).expanduser()
+        if path == Path("~/.claude").expanduser():
+            raise ValueError("A Claude profile needs a folder of its own, not ~/.claude")
+        folders[f"claude_{key}_cli"] = path
+    return folders
 
 
 def machine_timezone(link: Path = Path("/etc/localtime")) -> str:
@@ -110,9 +126,22 @@ class Settings(BaseSettings):
     # Conversation uses a small model so a "good morning" does not spend the
     # allowance that real work needs. Set it empty to use the default model.
     claude_cli_quick_model: str = "haiku"
+    # More Claude accounts, as name=config folder, e.g. waterloo=~/.claude-waterloo.
+    # Each has its own sign-in: CLAUDE_CONFIG_DIR=<folder> claude auth login
+    claude_profiles: Annotated[list[str], NoDecode, BeforeValidator(_parse_list)] = Field(
+        default_factory=list
+    )
     cli_timeout_seconds: float = Field(default=120.0, gt=0)
     # A provider working through a delegated task takes minutes, not seconds.
     delegation_timeout_seconds: float = Field(default=600.0, gt=0)
+
+    # The FirstMate to hand engineering work to: its folder, and its FM_HOME if that is
+    # somewhere else. Empty turns the hand-off off.
+    firstmate_dir: str = ""
+    firstmate_home: str = ""
+
+    # One attempt at a piece of work in a project.
+    job_timeout_seconds: float = Field(default=2_400.0, gt=0)
 
     # Folders whose git repositories Ray may hand to a coding provider. Empty turns
     # project delegation off. Reading needs nothing more; changing files always asks.

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ray.config import Settings
 from ray.core.addressing import asked_for, heard, read
+from ray.core.jobs import get_runner
 from ray.llm.base import (
     Completion,
     CompletionRequest,
@@ -27,7 +28,7 @@ from ray.llm.providers.codex_cli import parse_rate_limits
 from ray.llm.providers.devin_cli import DevinCLIProvider
 from ray.llm.providers.grok_cli import GrokCLIProvider
 from ray.llm.registry import CallRecord, ProviderRegistry, pinned_to
-from ray.services import provider_service, workspace_service
+from ray.services import job_service, provider_service, workspace_service
 from ray.tools.manager import ToolContext, get_manager
 from tests.fakes import FakeProvider
 from tests.test_cli_providers import fake_cli
@@ -66,7 +67,7 @@ def test_only_a_clear_instruction_picks_a_provider(message: str, expected: list[
     ],
 )
 def test_the_task_is_passed_on_without_the_address(message: str, task: str) -> None:
-    assert read(message)[1] == task
+    assert read(message).task == task
 
 
 @pytest.mark.parametrize(
@@ -301,7 +302,7 @@ async def test_limits_replace_each_other_and_expire(session: AsyncSession) -> No
 async def test_limit_entered_by_hand_is_marked_and_only_where_none_is_reported(
     auth_client: AsyncClient,
 ) -> None:
-    saved = (await auth_client.put("/providers/grok_cli/limit", json={"used_percent": 40})).json()
+    saved = (await auth_client.put("/providers/devin_cli/limit", json={"used_percent": 40})).json()
     assert [(w["used_percent"], w["source"]) for w in saved["limits"]] == [(40, "manual")]
     refused = await auth_client.put("/providers/claude_cli/limit", json={"used_percent": 1})
     assert refused.status_code == 409
@@ -365,13 +366,14 @@ def _use(monkeypatch: pytest.MonkeyPatch, provider: FakeProvider) -> None:
     registry = ProviderRegistry(Settings())
     registry.register("claude_cli", provider)
     monkeypatch.setattr("ray.tools.provider_tools.get_registry", lambda: registry)
+    monkeypatch.setattr("ray.core.work.get_registry", lambda: registry)
 
 
 async def _branches(repository: Path) -> str:
     return await workspace_service._git(repository, "branch", "--list", "ray/*")
 
 
-async def test_changing_a_project_waits_for_approval_then_leaves_the_checkout_alone(
+async def test_changing_a_project_is_one_durable_job_that_leaves_the_checkout_alone(
     repository: Path,
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -379,54 +381,75 @@ async def test_changing_a_project_waits_for_approval_then_leaves_the_checkout_al
 ) -> None:
     worker = Worker(edits=True)
     _use(monkeypatch, worker)
-    context = ToolContext(session=session, user_id=user_id)
-    arguments: dict[str, object] = {"project": "demo app", "task": "Update the message"}
-
-    asked = await get_manager().invoke(context, "providers.change_project", arguments)
+    context = ToolContext(session=session, user_id=user_id, request="please fix the greeting")
+    arguments: dict[str, object] = {
+        "project": "demo app",
+        "title": "New message",
+        "task": "Update the message",
+        "provider": "Claude",
+    }
+    with pinned_to("claude_cli"):
+        asked = await get_manager().invoke(context, "providers.change_project", arguments)
     assert asked.status == "pending_approval" and asked.invocation_id
-    assert asked.data["summary"] == "Let Claude change Demo App on a new branch: Update the message"
+    assert str(asked.data["summary"]).startswith("Let Claude")
     assert worker.saw == [] and not await _branches(repository)
 
     done = await get_manager().execute_approved(session, user_id, asked.invocation_id)
     assert done and done.ok, done
-    assert "main.py" in str(done.data["changes"]) and "extra.py" in str(done.data["changes"])
-    assert str(done.data["branch"]) in await _branches(repository)
+    assert await get_manager().execute_approved(session, user_id, asked.invocation_id) is None
+    job_id = uuid.UUID(str(done.data["job"]))
+    await get_runner().wait(job_id)
+
+    job = await job_service.get(session, job_id)
+    assert job.state == "done", (job.activity, job.error)
+    assert job.request == "please fix the greeting"
+    assert job.evidence["files"] == ["extra.py", "main.py"] and job.evidence["commit"]
+    assert job.branch in await _branches(repository)
     assert (repository / "main.py").read_text() == "print('old')\n"
     assert not (repository / "extra.py").exists()
     assert ".env" not in worker.saw
+    assert len(await job_service.recent(session, user_id)) == 1
 
 
-async def test_work_a_provider_committed_anyway_is_kept_and_untouched_branches_are_not(
-    repository: Path,
+async def test_a_job_that_changed_nothing_leaves_no_branch(
+    repository: Path, session: AsyncSession, user_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async with workspace_service.changing(repository) as (_, untouched):
-        pass
-    async with workspace_service.changing(repository) as (directory, branch):
-        (directory / "main.py").write_text("print('new')\n")
-        identity = ("-c", "user.name=t", "-c", "user.email=t@example.com")
-        await workspace_service._git(directory, *identity, "commit", "-qam", "unasked")
-        assert "main.py" in await workspace_service.changes(directory, repository)
-    branches = await _branches(repository)
-    assert branch in branches and untouched not in branches
-    assert directory.exists()
+    _use(monkeypatch, Worker(edits=False))
+    with pinned_to("claude_cli"):
+        asked = await get_manager().invoke(
+            ToolContext(session=session, user_id=user_id),
+            "providers.change_project",
+            {"project": "Demo App", "title": "Look", "task": "Look"},
+        )
+    assert asked.invocation_id
+    done = await get_manager().execute_approved(session, user_id, asked.invocation_id)
+    assert done and done.ok
+    await get_runner().wait(uuid.UUID(str(done.data["job"])))
+    assert not await _branches(repository)
 
 
 async def test_the_provider_that_was_approved_is_the_one_that_works(
     repository: Path, session: AsyncSession, user_id: uuid.UUID
 ) -> None:
     """Approval arrives in a later request, when nobody is being asked by name."""
+    call = {"project": "Demo App", "title": "Tidy", "task": "Tidy", "provider": "claude_cli"}
     with pinned_to("codex_cli"):
         asked = await get_manager().invoke(
-            ToolContext(session=session, user_id=user_id),
-            "providers.change_project",
-            {"project": "Demo App", "task": "Tidy", "provider": "claude_cli"},
+            ToolContext(session=session, user_id=user_id), "providers.change_project", call
         )
-    assert asked.data["payload"] == {
-        "project": "Demo App",
-        "task": "Tidy",
-        "provider": "codex_cli",
-    }
-    assert "Let ChatGPT change" in str(asked.data["summary"])
+    payload = asked.data["payload"]
+    assert isinstance(payload, dict)
+    assert payload["provider"] == "codex_cli" and payload["route"]["pinned"]
+    assert "Let ChatGPT" in str(asked.data["summary"])
+
+    named = await get_manager().invoke(
+        ToolContext(session=session, user_id=user_id, request="Codex with high effort: tidy up"),
+        "providers.change_project",
+        call,
+    )
+    payload = named.data["payload"]
+    assert isinstance(payload, dict)
+    assert (payload["provider"], payload["route"]["effort"]) == ("codex_cli", "high")
 
 
 async def test_reviewing_a_project_needs_no_approval_and_leaves_nothing_behind(

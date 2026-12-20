@@ -255,6 +255,7 @@ class ChatRequest(BaseModel):
     input_modality: Modality = Modality.TEXT
     output_modality: Modality = Modality.TEXT
     project_id: uuid.UUID | None = None
+    workspace_id: uuid.UUID | None = None
     provider: str | None = Field(default=None, max_length=40)
     """Answer with this provider and no other. If it fails, the turn fails."""
 

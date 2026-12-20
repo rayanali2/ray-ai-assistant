@@ -4,10 +4,11 @@ Nothing here claims a provider works. Whether it is connected is decided only by
 real request having succeeded, which ``ray.services.provider_service`` records.
 """
 
-from dataclasses import dataclass
-from typing import Literal
+import shutil
+from dataclasses import dataclass, replace
+from typing import Literal, cast
 
-from ray.config import ProviderName
+from ray.config import ProviderName, claude_profile_folders, get_settings
 
 
 @dataclass(frozen=True)
@@ -35,9 +36,16 @@ class ProviderEntry:
     """It searches the web itself, so Ray's own search tools would only get in the way."""
     projects: Literal["none", "read", "edit"] = "none"
     """What its agent may be trusted with in a project, given the sandbox it offers."""
+    families: tuple[str, ...] = ()
+    """Model names people say. Which exact model that is comes from the account's own list."""
+    takes_effort: bool = True
+    """Whether it can be told how hard to think."""
+    account_of: str = ""
+    """Set on another account with the same vendor. It is never used unless it was named,
+    or the person listed it as an alternate."""
 
 
-CATALOG: tuple[ProviderEntry, ...] = (
+_VENDORS: tuple[ProviderEntry, ...] = (
     ProviderEntry(
         name="claude_cli",
         label="Claude",
@@ -47,6 +55,7 @@ CATALOG: tuple[ProviderEntry, ...] = (
         connect="claude auth login",
         reports_limits=True,
         projects="edit",
+        families=("opus", "sonnet", "haiku", "fable"),
     ),
     ProviderEntry(
         name="codex_cli",
@@ -57,6 +66,7 @@ CATALOG: tuple[ProviderEntry, ...] = (
         connect="codex login",
         reports_limits=True,
         projects="edit",
+        families=("astra", "sol", "terra", "luna"),
     ),
     ProviderEntry(
         name="grok_cli",
@@ -65,6 +75,8 @@ CATALOG: tuple[ProviderEntry, ...] = (
         good_at="current events, what people are saying on X, and live web search",
         aliases=("grok", "xai"),
         connect="grok login",
+        # Only through a separate tool that reads the same account.
+        reports_limits=shutil.which("quota-axi") is not None,
         allowance=(
             "One weekly allowance shared by every Grok product. xAI publishes no fixed size. "
             "To see what is left, open grok in a terminal and type /usage."
@@ -74,6 +86,7 @@ CATALOG: tuple[ProviderEntry, ...] = (
     ),
     ProviderEntry(
         name="devin_cli",
+        takes_effort=False,
         label="Devin",
         plan="Devin Teams, on a model that is free on this plan",
         good_at="software engineering questions and planning an implementation",
@@ -88,6 +101,7 @@ CATALOG: tuple[ProviderEntry, ...] = (
     ),
     ProviderEntry(
         name="gemini",
+        takes_effort=False,
         label="Gemini",
         plan="Gemini API key (separate from a Google AI Pro subscription)",
         good_at="fast conversation, summarising, and long documents",
@@ -109,14 +123,14 @@ CATALOG: tuple[ProviderEntry, ...] = (
             "anti gravity",
             "anti-gravity",
             "google ai pro",
-            "gemini neon",
-            "neon",
         ),
         connect="brew install --cask antigravity-cli, then agy login",
         reports_limits=True,
+        families=("neon", "carbon", "helium", "hydrogen"),
     ),
     ProviderEntry(
         name="ollama",
+        takes_effort=False,
         label="Ollama",
         plan="Runs on this computer",
         good_at="private questions that must not leave this computer",
@@ -124,6 +138,29 @@ CATALOG: tuple[ProviderEntry, ...] = (
         connect="ollama serve",
     ),
 )
+
+
+def _accounts(profiles: list[str]) -> tuple[ProviderEntry, ...]:
+    """The vendors, with any further Claude accounts beside the first."""
+    claude = _VENDORS[0]
+    extra = []
+    for name, folder in claude_profile_folders(profiles).items():
+        words = name.removeprefix("claude_").removesuffix("_cli").replace("_", " ")
+        extra.append(
+            replace(
+                claude,
+                name=cast(ProviderName, name),
+                label=f"{words.title()} Claude",
+                aliases=(f"{words} claude", f"claude {words}", f"my {words} claude"),
+                connect=f"CLAUDE_CONFIG_DIR={folder} claude auth login",
+                families=(),
+                account_of=claude.name,
+            )
+        )
+    return (claude, *extra, *_VENDORS[1:])
+
+
+CATALOG: tuple[ProviderEntry, ...] = _accounts(get_settings().claude_profiles)
 
 BY_NAME: dict[str, ProviderEntry] = {entry.name: entry for entry in CATALOG}
 

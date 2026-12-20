@@ -75,6 +75,9 @@ class JobRunner:
         self.draining = False
         self._tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
         self._asked: dict[uuid.UUID, JobState] = {}
+        self._news = asyncio.Event()
+        self._outside: set[uuid.UUID] = set()
+        """Jobs that go on without Ray. Stopping Ray only stops it from watching."""
 
     def register(self, kind: str, handler: Handler) -> None:
         self.handlers[kind] = handler
@@ -98,6 +101,21 @@ class JobRunner:
         if task is not None:
             await asyncio.wait({task})
 
+    async def changed(self, *, seconds: float) -> None:
+        """Wait until some job ends or stops, or the time is up."""
+        self._news.clear()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._news.wait(), seconds)
+
+    async def tick(self) -> None:
+        """Go on with what can. Called every minute."""
+        if self.draining:
+            return
+        async with get_sessionmaker()() as session:
+            due = await job_service.due(session)
+        for job_id in due:
+            self.start(job_id)
+
     async def act(self, user_id: uuid.UUID, job_id: uuid.UUID, action: JobAction) -> None:
         async with get_sessionmaker()() as session:
             job = await job_service.get(session, job_id, user_id)
@@ -106,12 +124,22 @@ class JobRunner:
                     f"This job is {job.state.replace('_', ' ')}, so it cannot {action}."
                 )
             handler = self.handlers.get(job.kind)
+        if action == "resume" and job.kind == "plan" and not job.contract.get("started"):
+            raise ServiceError("This plan has not been approved. Ask Ray to start it.")
         if action == "resume":
             async with get_sessionmaker()() as session:
                 if job.state == "failed":
                     await job_service.settle(
                         session, job_id, "queued", only_from=("failed",), activity="Trying again"
                     )
+                # A plan goes on with the parts of it that stopped.
+                stopped = [
+                    part.id
+                    for part in await job_service.children(session, job_id)
+                    if part.attempts and "resume" in job_service.actions(part)
+                ]
+            for part_id in stopped:
+                await self.act(user_id, part_id, "resume")
             self.start(job_id)
             return
         state: JobState = "paused" if action == "pause" else "cancelled"
@@ -124,12 +152,20 @@ class JobRunner:
             await asyncio.wait({task}, timeout=15)
         async with get_sessionmaker()() as session:
             await job_service.settle(session, job_id, state, activity=_STOPPED[state])
+            parts = [
+                part.id
+                for part in await job_service.children(session, job_id)
+                if action in job_service.actions(part)
+            ]
+        for part_id in parts:
+            await self.act(user_id, part_id, action)
+        self._news.set()
 
     async def drain(self) -> None:
         """Stop taking work and suspend what is running, keeping its files."""
         self.draining = True
         for job_id, task in list(self._tasks.items()):
-            self._asked.setdefault(job_id, "interrupted")
+            self._asked.setdefault(job_id, "queued" if job_id in self._outside else "interrupted")
             task.cancel()
         if self._tasks:
             await asyncio.wait(set(self._tasks.values()), timeout=15)
@@ -138,6 +174,7 @@ class JobRunner:
         async with get_sessionmaker()() as session:
             for job_id in await job_service.abandon_lost(session, self.name):
                 log.info("job.interrupted", job_id=str(job_id))
+        await self.tick()
 
     async def _carry_out(self, job_id: uuid.UUID) -> None:
         async with get_sessionmaker()() as session:
@@ -145,7 +182,10 @@ class JobRunner:
             resuming = before.attempts > 0
             if not await job_service.claim(session, job_id, self.name):
                 return
-            work = Work(await job_service.get(session, job_id), resuming)
+            job = await job_service.get(session, job_id)
+            work = Work(job, resuming)
+            if job.external_system:
+                self._outside.add(job_id)
         worker = asyncio.create_task(self._handle(work))
         beats = asyncio.create_task(self._keep(job_id, worker))
         outcome: Outcome | None = None
@@ -157,7 +197,7 @@ class JobRunner:
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await worker
             state = self._asked.pop(job_id, "interrupted")
-            outcome = Outcome(state, _STOPPED[state])
+            outcome = Outcome(state, _STOPPED.get(state, ""))
         finally:
             beats.cancel()
             if outcome is not None:
@@ -197,6 +237,7 @@ class JobRunner:
             values["evidence"] = outcome.evidence
         async with get_sessionmaker()() as session:
             await job_service.settle(session, work.id, outcome.state, **values)
+        self._news.set()
         log.info("job.settled", job_id=str(work.id), kind=work.kind, state=outcome.state)
 
 
@@ -213,7 +254,19 @@ def get_runner() -> JobRunner:
     global _runner
     if _runner is None:
         _runner = JobRunner()
+        _install_handlers(_runner)
     return _runner
+
+
+def _install_handlers(runner: JobRunner) -> None:
+    # Here, because each of them also starts jobs.
+    from ray.core import engineering, plans, work
+
+    runner.register("project", Handler(work.change_project))
+    runner.register("repair", Handler(work.change_project))
+    runner.register("plan", Handler(lambda job: plans.carry_out(job, runner)))
+    runner.register("firstmate", Handler(engineering.follow_firstmate, engineering.stop_firstmate))
+    runner.register("codevisor", Handler(engineering.follow_codevisor, engineering.stop_codevisor))
 
 
 def dispose_runner() -> None:

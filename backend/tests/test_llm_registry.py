@@ -123,14 +123,14 @@ async def test_every_call_reaches_the_ledger_once_with_reported_usage() -> None:
             yield Chunk(is_final=True, usage=Usage(10, 4, 2, "m"))
 
     registry = ProviderRegistry(_settings())
-    failure = ProviderUnavailableError("down", provider="gemini")
+    failure = RateLimitedError("spent", provider="gemini")
     registry.register("gemini", FakeProvider(name="gemini", fail_with=failure))
     registry.register("ollama", Metered(name="ollama"))
     records: list[CallRecord] = []
     registry.on_call = records.append
     _ = [chunk async for chunk in registry.stream(REQUEST)]
     assert [(r.provider, r.ok, r.error) for r in records] == [
-        ("gemini", False, "down"),
+        ("gemini", False, "spent"),
         ("ollama", True, ""),
     ]
     assert records[0].usage is None

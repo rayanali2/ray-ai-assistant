@@ -5,7 +5,7 @@ import contextlib
 import json
 from datetime import UTC, datetime
 
-from ray.llm.base import CompletionRequest, LimitWindow, Usage
+from ray.llm.base import CompletionRequest, LimitWindow, ModelInfo, Usage
 from ray.llm.providers.cli import CLIProvider, number
 
 # Codex is a coding agent, and left alone it answers a chat message by exploring the
@@ -69,11 +69,12 @@ class CodexCLIProvider(CLIProvider):
             # Instruction files written for coding sessions have no place in a chat.
             args += ["-c", "project_doc_max_bytes=0"]
         args += ["-c", f"developer_instructions={json.dumps(_SCOPE)}"]
-        if request.effort == "quick":
-            args += ["-c", 'model_reasoning_effort="low"']
+        reasoning = request.reasoning or ("low" if request.effort == "quick" else "")
+        if reasoning:
+            args += ["-c", f"model_reasoning_effort={json.dumps(reasoning)}"]
         args.append("-")
-        if self.model:
-            args += ["--model", self.model]
+        if model := self.chosen_model(request):
+            args += ["--model", model]
         return args
 
     def text(self, event: dict[str, object], emitted: bool) -> str:
@@ -92,14 +93,19 @@ class CodexCLIProvider(CLIProvider):
             input_tokens=number(usage, "input_tokens"),
             cached_tokens=number(usage, "cached_input_tokens"),
             output_tokens=number(usage, "output_tokens"),
-            model=self.model,
         )
 
     async def read_limits(self) -> list[LimitWindow]:
         """Codex's own app server reports the allowance without a model call."""
+        return parse_rate_limits(await self._app_server("account/rateLimits/read"))
+
+    async def list_models(self) -> list[ModelInfo]:
+        return parse_models(await self._app_server("model/list", {}))
+
+    async def _app_server(self, method: str, params: dict[str, object] | None = None) -> object:
         binary = await asyncio.to_thread(self.executable)
         if binary is None:
-            return []
+            return None
         proc: asyncio.subprocess.Process | None = None
         try:
             async with asyncio.timeout(30):
@@ -120,7 +126,7 @@ class CodexCLIProvider(CLIProvider):
                         "params": {"clientInfo": {"name": "ray", "version": "1"}},
                     },
                     {"method": "initialized"},
-                    {"id": 2, "method": "account/rateLimits/read"},
+                    {"id": 2, "method": method} | ({} if params is None else {"params": params}),
                 )
                 for message in messages:
                     proc.stdin.write(json.dumps(message).encode() + b"\n")
@@ -128,15 +134,38 @@ class CodexCLIProvider(CLIProvider):
                 async for line in proc.stdout:
                     reply = json.loads(line)
                     if isinstance(reply, dict) and reply.get("id") == 2:
-                        return parse_rate_limits(reply.get("result"))
+                        result: object = reply.get("result")
+                        return result
         except (OSError, ValueError, TimeoutError):
-            return []
+            return None
         finally:
             if proc is not None and proc.returncode is None:
                 with contextlib.suppress(ProcessLookupError):
                     proc.kill()
                 await proc.wait()
-        return []
+        return None
+
+
+def parse_models(result: object) -> list[ModelInfo]:
+    listed = result.get("data") if isinstance(result, dict) else None
+    models: list[ModelInfo] = []
+    for item in listed if isinstance(listed, list) else []:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+            continue
+        efforts = item.get("supportedReasoningEfforts")
+        models.append(
+            ModelInfo(
+                id=item["id"],
+                label=str(item.get("displayName") or item["id"]),
+                efforts=tuple(
+                    str(effort["reasoningEffort"])
+                    for effort in (efforts if isinstance(efforts, list) else [])
+                    if isinstance(effort, dict) and effort.get("reasoningEffort")
+                ),
+                default=bool(item.get("isDefault")),
+            )
+        )
+    return models
 
 
 def parse_rate_limits(result: object) -> list[LimitWindow]:

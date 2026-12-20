@@ -126,7 +126,7 @@ async def test_cli_complete_and_stream(tmp_path, cls, events):
         "sys.stdin.read(); print(json.dumps({'type':'turn.failed','error':{'message':'failed'}}))",
     ],
 )
-async def test_cli_failure_falls_back(tmp_path, cls, body):
+async def test_a_cli_fault_is_shown_and_only_a_missing_sign_in_hands_over(tmp_path, cls, body):
     provider = cls(binary=fake_cli(tmp_path, body), timeout_seconds=0.6)
     with pytest.raises(ProviderUnavailableError) as failure:
         await provider.complete(REQUEST)
@@ -137,9 +137,15 @@ async def test_cli_failure_falls_back(tmp_path, cls, body):
     )
     registry.register(provider.name, provider)
     registry.register("ollama", FakeProvider(["from ollama"], name="ollama"))
-    assert (await registry.complete(REQUEST)).provider == "ollama"
-    chunks = [chunk async for chunk in registry.stream(REQUEST)]
-    assert "".join(chunk.text for chunk in chunks) == "from ollama"
+    if provider.login_command in str(failure.value):
+        assert (await registry.complete(REQUEST)).provider == "ollama"
+        chunks = [chunk async for chunk in registry.stream(REQUEST)]
+        assert "".join(chunk.text for chunk in chunks) == "from ollama"
+    else:
+        with pytest.raises(ProviderUnavailableError):
+            await registry.complete(REQUEST)
+        with pytest.raises(ProviderUnavailableError):
+            _ = [chunk async for chunk in registry.stream(REQUEST)]
 
 
 @pytest.mark.parametrize("cls", [ClaudeCLIProvider, CodexCLIProvider])

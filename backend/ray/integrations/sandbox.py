@@ -5,6 +5,7 @@ where it is told, cannot read the person's credentials or notes, and has no netw
 beyond named ports on this machine. Where that cannot be enforced, nothing is run.
 """
 
+import os
 import shutil
 import sys
 from collections.abc import Sequence
@@ -29,7 +30,13 @@ _EXECUTABLES = (
 )
 
 
+NESTED = "RAY_ISOLATED"
+"""Set for everything that runs inside. macOS cannot put one sandbox in another."""
+
+
 def available() -> bool:
+    if os.environ.get(NESTED):
+        return False
     return sys.platform == "darwin" and shutil.which("sandbox-exec") is not None
 
 
@@ -93,6 +100,7 @@ def environment(home: Path, *, path: str, extra: dict[str, str] | None = None) -
         "LANG": "en_CA.UTF-8",
         "TERM": "dumb",
         "CI": "1",
+        NESTED: "1",
         "GIT_CONFIG_GLOBAL": "/dev/null",
         "GIT_CONFIG_SYSTEM": "/dev/null",
         "GIT_TERMINAL_PROMPT": "0",

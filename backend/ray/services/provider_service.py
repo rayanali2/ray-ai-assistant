@@ -222,6 +222,10 @@ async def _limits(session: AsyncSession) -> dict[str, list[LimitRead]]:
     return found
 
 
+async def limits_of(session: AsyncSession, provider: str) -> list[LimitRead]:
+    return (await _limits(session)).get(provider, [])
+
+
 async def brief(session: AsyncSession) -> str:
     """What the answering model is told about whom else it could ask.
 

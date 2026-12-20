@@ -1,0 +1,304 @@
+"""A plan is a job whose work is other jobs.
+
+Saving one starts nothing: thinking out loud must stay free. Starting it is approved
+once, with the tasks listed. From then on each task begins when those before it are done.
+"""
+
+import uuid
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, ValidationError, model_validator
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ray.core import routing
+from ray.core.addressing import Address
+from ray.core.jobs import JobRunner, Outcome, Work
+from ray.db.session import get_sessionmaker
+from ray.domain.work import Intent, RouteDecision
+from ray.llm.catalog import BY_NAME, resolve
+from ray.llm.registry import get_registry
+from ray.schemas import TaskCreate
+from ray.services import (
+    job_service,
+    policy_service,
+    provider_service,
+    space_service,
+    task_service,
+    workspace_service,
+)
+from ray.services.errors import ServiceError
+
+AT_ONCE = 2
+"""How many of a plan's tasks may work at the same time."""
+
+
+class PlanTask(BaseModel):
+    key: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,30}$")
+    title: str = Field(min_length=3, max_length=160)
+    detail: str = Field(default="", max_length=4_000)
+    owner: Literal["you", "firstmate", "worker"] = "you"
+    project: str = ""
+    provider: str = ""
+    depends_on: list[str] = Field(default_factory=list)
+    acceptance: list[str] = Field(default_factory=list)
+
+
+class Plan(BaseModel):
+    title: str = Field(min_length=3, max_length=160)
+    goals: list[str] = Field(default_factory=list)
+    constraints: list[str] = Field(default_factory=list)
+    decisions: list[str] = Field(default_factory=list)
+    questions: list[str] = Field(default_factory=list)
+    tasks: list[PlanTask] = Field(min_length=1, max_length=20)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "Plan":
+        """Every dependency exists and comes earlier once sorted, so no task can wait for
+        ever."""
+        left = {task.key: set(task.depends_on) for task in self.tasks}
+        if len(left) != len(self.tasks):
+            raise ValueError("Two tasks have the same key.")
+        missing = {name for names in left.values() for name in names} - set(left)
+        if missing:
+            raise ValueError(f"No such task to depend on: {', '.join(sorted(missing))}.")
+        while left:
+            free = [key for key, after in left.items() if not after & set(left)]
+            if not free:
+                raise ValueError("The tasks wait for each other in a circle.")
+            for key in free:
+                del left[key]
+        return self
+
+
+def parse(arguments: dict[str, object]) -> Plan:
+    try:
+        plan = Plan.model_validate({k: v for k, v in arguments.items() if v is not None})
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        where = ".".join(str(part) for part in first["loc"])
+        raise ServiceError(f"{where}: {first['msg']}" if where else first["msg"]) from exc
+    for task in plan.tasks:
+        if task.provider:
+            entry = resolve(task.provider)
+            if entry is None or entry.projects != "edit":
+                raise ServiceError(f"{task.provider} cannot work in a project.")
+            task.provider = entry.name
+        if task.owner == "worker":
+            task.project = workspace_service.find(task.project).name
+        if task.owner == "firstmate" and not task.project:
+            raise ServiceError(f"{task.key}: say which project it is in.")
+    return plan
+
+
+async def save(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    plan: Plan,
+    *,
+    request: str,
+    conversation_id: uuid.UUID | None,
+    workspace_id: uuid.UUID | None,
+    replaces: str = "",
+) -> dict[str, object]:
+    """Keep a plan, or a new version of one that has not begun."""
+    data = plan.model_dump()
+    if replaces:
+        job = await job_service.find(session, user_id, replaces)
+        if job.kind != "plan" or job.contract.get("started"):
+            raise ServiceError("Only a plan that has not been started can be revised.")
+        version = int(job.contract.get("version", 1)) + 1
+        history = [*job.evidence.get("versions", []), job.contract]
+        await job_service.note(
+            session,
+            job.id,
+            title=plan.title,
+            contract={**data, "version": version},
+            evidence={**job.evidence, "versions": history[-10:]},
+            activity=f"Version {version}, waiting for you",
+        )
+    else:
+        version = 1
+        job, _ = await job_service.create(
+            session,
+            user_id,
+            kind="plan",
+            title=plan.title,
+            request=request,
+            key=job_service.request_key("plan", str(conversation_id), request, plan.title),
+            contract={**data, "version": 1},
+            conversation_id=conversation_id,
+            workspace_id=workspace_id,
+        )
+        await job_service.settle(session, job.id, "needs_you", activity="Waiting for you")
+    return {"plan": str(job.id), "title": plan.title, "version": version, "tasks": data["tasks"]}
+
+
+async def route_for(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    intent: Intent,
+    provider: str = "",
+    *,
+    address: Address | None = None,
+    workspace_id: uuid.UUID | None = None,
+) -> RouteDecision:
+    """The person's route for this kind of work, settled against the real account."""
+    spaces = await space_service.listed(session, user_id) if workspace_id else []
+    space = next((space for space in spaces if space.id == workspace_id), None)
+    preferred = BY_NAME.get(str(space.preferences.get("provider", ""))) if space else None
+    if preferred is not None and preferred.projects != "edit":
+        space = None  # Its choice for conversation cannot do this work.
+    decision = routing.decide(
+        intent=intent,
+        policy=await policy_service.read(session, user_id),
+        address=address or Address(),
+        selected=provider,
+        workspace=space,
+    )
+    decision.access = "project"
+    limits = await provider_service.limits_of(session, decision.provider)
+    return await routing.settle(decision, limits, get_registry())
+
+
+async def start(session: AsyncSession, user_id: uuid.UUID, plan_id: uuid.UUID) -> dict[str, object]:
+    """Make the plan's tasks real. Doing it twice makes them once."""
+    job = await job_service.get(session, plan_id, user_id)
+    if job.kind != "plan":
+        raise ServiceError("That is not a plan.")
+    plan = Plan.model_validate(
+        {key: value for key, value in job.contract.items() if key in Plan.model_fields}
+    )
+    contract, request = dict(job.contract), job.request
+    conversation_id, workspace_id = job.conversation_id, job.workspace_id
+    if contract.get("started"):
+        return {"plan": str(plan_id), "started": contract["started"]}
+    made: dict[str, str] = {}
+    # FirstMate coordinates engineering, so it gets the tasks of one project together
+    # and divides them among its own workers.
+    together: dict[str, list[PlanTask]] = {}
+    for task in plan.tasks:
+        if task.owner == "firstmate":
+            together.setdefault(task.project, []).append(task)
+        elif task.owner == "you":
+            created = await task_service.create_task(
+                session,
+                user_id,
+                TaskCreate(title=task.title, description=task.detail),
+            )
+            made[task.key] = f"task:{created.id}"
+        else:
+            route = await route_for(
+                session, user_id, "code", task.provider, workspace_id=workspace_id
+            )
+            child, _ = await job_service.create(
+                session,
+                user_id,
+                kind="project",
+                title=task.title,
+                request=request,
+                key=job_service.request_key(str(plan_id), task.key),
+                contract={
+                    "project": task.project,
+                    "task": task.detail or task.title,
+                    "acceptance": task.acceptance,
+                    "constraints": plan.constraints,
+                    "key": task.key,
+                    "depends_on": task.depends_on,
+                },
+                route=route.model_dump(mode="json"),
+                parent_id=plan_id,
+                conversation_id=conversation_id,
+                workspace_id=workspace_id,
+            )
+            made[task.key] = f"job:{child.id}"
+    for project, tasks in together.items():
+        keys = [task.key for task in tasks]
+        inside = {
+            "project": project,
+            "tasks": [task.model_dump() for task in tasks],
+            "constraints": plan.constraints,
+            "key": "+".join(keys),
+            "keys": keys,
+            "depends_on": sorted({d for t in tasks for d in t.depends_on} - set(keys)),
+        }
+        child, _ = await job_service.create(
+            session,
+            user_id,
+            kind="firstmate",
+            title=f"{plan.title}: {project}",
+            request=request,
+            key=job_service.request_key(str(plan_id), "firstmate", project),
+            contract=inside,
+            parent_id=plan_id,
+            external_system="firstmate",
+            conversation_id=conversation_id,
+            workspace_id=workspace_id,
+        )
+        made |= {key: f"job:{child.id}" for key in keys}
+    contract["started"] = made
+    await job_service.note(session, plan_id, contract=contract)
+    return {"plan": str(plan_id), "started": made}
+
+
+async def carry_out(work: Work, runner: JobRunner) -> Outcome:
+    """Start each task when its turn comes, and say how the whole stands."""
+    while True:
+        async with get_sessionmaker()() as session:
+            children = [
+                job_service.to_read(job) for job in await job_service.children(session, work.id)
+            ]
+        done = {key for child in children if child.state == "done" for key in _keys(child.contract)}
+        # What the person does themselves is in their task list and holds nothing up.
+        mine = {
+            key for key, what in (work.contract.get("started") or {}).items()
+            if str(what).startswith("task:")
+        }  # fmt: skip
+        running = sum(
+            child.state in ("queued", "running") and child.attempts > 0 for child in children
+        )
+        stuck = [
+            c
+            for c in children
+            if c.state in ("failed", "cancelled", "needs_you", "paused", "interrupted")
+        ]
+        for child in children:
+            waits_for = set(_names(child.contract.get("depends_on"))) - mine
+            if child.state != "queued" or child.attempts or not waits_for <= done:
+                continue
+            if running >= AT_ONCE:
+                break
+            await _build_on(child.id, children, waits_for)
+            runner.start(child.id)
+            running += 1
+        finished = sum(child.state == "done" for child in children)
+        if finished == len(children):
+            result = "\n\n".join(f"{c.title}: {c.activity}" for c in children)
+            return Outcome("done", f"All {finished} pieces of work are done", result)
+        if not running and stuck:
+            return Outcome("needs_you", f"{stuck[0].title}: {stuck[0].activity or stuck[0].state}")
+        await work.say(f"{finished} of {len(children)} done, {running} under way")
+        await runner.changed(seconds=15)
+
+
+def _keys(contract: dict[str, Any]) -> list[str]:
+    return _names(contract.get("keys")) or [str(contract.get("key"))]
+
+
+def _names(value: object) -> list[str]:
+    return [str(name) for name in value] if isinstance(value, list) else []
+
+
+async def _build_on(job_id: uuid.UUID, children: list[Any], waits_for: set[str]) -> None:
+    """Begin from the work it depends on, where that is in the same project."""
+    async with get_sessionmaker()() as session:
+        job = await job_service.get(session, job_id)
+        project = job.contract.get("project")
+        before = [
+            child.evidence["commit"]
+            for child in children
+            if child.contract.get("project") == project
+            and waits_for & set(_keys(child.contract))
+            and child.evidence.get("commit")
+        ]
+        if before and job.kind == "project":
+            await job_service.note(session, job_id, evidence={**job.evidence, "after": before})

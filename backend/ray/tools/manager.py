@@ -36,6 +36,11 @@ class ToolContext:
     user_id: uuid.UUID
     conversation_id: uuid.UUID | None = None
     project_id: uuid.UUID | None = None
+    workspace_id: uuid.UUID | None = None
+    request: str = ""
+    """What the person said, in their own words."""
+    invocation_id: uuid.UUID | None = None
+    """The approval this runs under, if it needed one."""
 
 
 Handler = Callable[[ToolContext, dict[str, object]], Awaitable[dict[str, object]]]
@@ -56,7 +61,7 @@ class Tool:
     an action they can read, not a JSON blob."""
     timeout_seconds: float | None = None
     """For a tool whose real work takes longer than the usual limit."""
-    prepare: Callable[[dict[str, object]], dict[str, object]] | None = None
+    prepare: Callable[[ToolContext, dict[str, object]], Awaitable[dict[str, object]]] | None = None
     """Fills in choices the model left open, before the call is shown for approval, so
     that what is approved is exactly what later runs."""
 
@@ -119,7 +124,7 @@ class ToolManager:
 
         if tool.prepare is not None:
             try:
-                arguments = tool.prepare(arguments)
+                arguments = await tool.prepare(ctx, arguments)
             except (ServiceError, ValueError, KeyError, TypeError) as exc:
                 return ToolResult(tool=name, status="failed", error=str(exc))
 
@@ -226,8 +231,16 @@ class ToolManager:
                 tool=invocation.tool_name, status="failed", error="Tool no longer exists."
             )
 
+        # Taken before it runs, so a second click, or a click in another window, finds
+        # nothing left to approve.
+        if not await tool_service.take(session, invocation_id):
+            return None
+
         ctx = ToolContext(
-            session=session, user_id=user_id, conversation_id=invocation.conversation_id
+            session=session,
+            user_id=user_id,
+            conversation_id=invocation.conversation_id,
+            invocation_id=invocation_id,
         )
         try:
             data = await asyncio.wait_for(
@@ -303,6 +316,7 @@ def get_manager() -> ToolManager:
         from ray.tools.integration_tools import INTEGRATION_TOOLS
         from ray.tools.internal import INTERNAL_TOOLS
         from ray.tools.provider_tools import PROVIDER_TOOLS
+        from ray.tools.work_tools import WORK_TOOLS
 
         _manager = ToolManager()
         for tool in INTERNAL_TOOLS:
@@ -311,7 +325,7 @@ def get_manager() -> ToolManager:
             _manager.register(tool)
         for tool in DOMAIN_TOOLS:
             _manager.register(tool)
-        for tool in PROVIDER_TOOLS:
+        for tool in (*PROVIDER_TOOLS, *WORK_TOOLS):
             _manager.register(tool)
         load_builtin_skills(_manager)
     return _manager

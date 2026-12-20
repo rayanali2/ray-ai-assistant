@@ -21,6 +21,11 @@ os.environ["RAY_PROJECT_ROOTS"] = ""
 os.environ["RAY_STT_BACKEND"] = "browser"
 os.environ["RAY_TTS_BACKEND"] = "browser"
 os.environ["RAY_VOICE_MODELS_DIR"] = "/nonexistent"  # a developer may have voices installed
+# No test may reach an account that is signed in on this machine.
+for _cli in ("CLAUDE", "CODEX", "GROK", "DEVIN", "ANTIGRAVITY"):
+    os.environ[f"RAY_{_cli}_CLI_BINARY"] = f"no-{_cli.lower()}-in-tests"
+os.environ["RAY_FIRSTMATE_DIR"] = ""
+os.environ["RAY_CLAUDE_PROFILES"] = ""
 # Hashed embeddings: deterministic, no torch, no download. The suite tests the
 # retrieval *policy*, which must not depend on a 90 MB model (ADR-0016).
 os.environ.setdefault("RAY_EMBEDDING_BACKEND", "hashing")

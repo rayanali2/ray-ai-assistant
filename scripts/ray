@@ -39,6 +39,11 @@ LOG_FILE = RAY_DIR / "ray.log"
 ENV_FILE = REPO_ROOT / ".env"
 
 DEFAULT_DB = "postgresql+asyncpg://ray:ray@localhost:5433/ray"
+# Only a second Ray beside the real one, such as a rehearsal, needs other values.
+DB_CONTAINER = os.environ.get("RAY_DB_CONTAINER", "ray-postgres")
+DB_PORT = int(os.environ.get("RAY_DB_PORT", "5433"))
+API_PORT = int(os.environ.get("RAY_PORT", "8000"))
+WEB_PORT = int(os.environ.get("RAY_WEB_PORT", "3000"))
 
 PRESETS: dict[str, dict[str, str]] = {
     "subscriptions": {
@@ -98,12 +103,12 @@ def _service_port(host: str, port: int) -> bool:
         return sock.connect_ex((host, port)) == 0
 
 
-def _health(api_url: str = "http://127.0.0.1:8000/health") -> bool:
+def _health(api_url: str = f"http://127.0.0.1:{API_PORT}/health") -> bool:
     try:
         subprocess.run(["curl", "-fs", api_url], check=True, capture_output=True, text=True)
         return True
     except (subprocess.CalledProcessError, FileNotFoundError):
-        return _service_port("127.0.0.1", 8000)
+        return _service_port("127.0.0.1", API_PORT)
 
 
 def _require(cmd: str, instructions: str) -> str:
@@ -155,23 +160,23 @@ def _ensure_postgres() -> None:
         "Install Docker Desktop (macOS) or docker.io (Linux): https://docs.docker.com/get-docker/",
     )
     running = subprocess.run(
-        ["docker", "ps", "-q", "-f", "name=^ray-postgres$"],
+        ["docker", "ps", "-q", "-f", f"name=^{DB_CONTAINER}$"],
         capture_output=True,
         text=True,
         check=False,
     ).stdout.strip()
     if running:
-        print("Postgres container 'ray-postgres' already running.")
+        print(f"Postgres container '{DB_CONTAINER}' already running.")
         return
 
-    print("Starting Postgres container 'ray-postgres' on port 5433...")
+    print(f"Starting Postgres container '{DB_CONTAINER}' on port {DB_PORT}...")
     result = subprocess.run(
         [
             "docker",
             "run",
             "-d",
             "--name",
-            "ray-postgres",
+            DB_CONTAINER,
             "-e",
             "POSTGRES_USER=ray",
             "-e",
@@ -179,7 +184,7 @@ def _ensure_postgres() -> None:
             "-e",
             "POSTGRES_DB=ray",
             "-p",
-            "127.0.0.1:5433:5432",
+            f"127.0.0.1:{DB_PORT}:5432",
             "pgvector/pgvector:pg16",
         ],
         capture_output=True,
@@ -188,7 +193,7 @@ def _ensure_postgres() -> None:
     )
     if result.returncode != 0 and "already in use" in result.stderr:
         print("Container exists but is stopped; starting it...")
-        subprocess.run(["docker", "start", "ray-postgres"], check=True)
+        subprocess.run(["docker", "start", DB_CONTAINER], check=True)
     elif result.returncode != 0:
         print(f"ERROR: failed to start Postgres container:\n{result.stderr}")
         sys.exit(1)
@@ -196,7 +201,7 @@ def _ensure_postgres() -> None:
     # Wait for Postgres to accept connections.
     for _ in range(30):
         check = subprocess.run(
-            ["docker", "exec", "ray-postgres", "pg_isready", "-U", "ray"],
+            ["docker", "exec", DB_CONTAINER, "pg_isready", "-U", "ray"],
             capture_output=True,
             text=True,
             check=False,
@@ -221,7 +226,7 @@ def _repair_migrations() -> None:
             [
                 "docker",
                 "exec",
-                "ray-postgres",
+                DB_CONTAINER,
                 "psql",
                 "-U",
                 "ray",
@@ -243,7 +248,7 @@ def _repair_migrations() -> None:
             [
                 "docker",
                 "exec",
-                "ray-postgres",
+                DB_CONTAINER,
                 "psql",
                 "-U",
                 "ray",
@@ -268,7 +273,7 @@ def _repair_migrations() -> None:
             [
                 "docker",
                 "exec",
-                "ray-postgres",
+                DB_CONTAINER,
                 "psql",
                 "-U",
                 "ray",
@@ -356,12 +361,12 @@ def _start(args: argparse.Namespace) -> None:
 
     # Build backend command.
     host = os.environ.get("RAY_HOST", "127.0.0.1")
-    port = int(os.environ.get("RAY_PORT", "8000"))
+    port = API_PORT
     backend_cmd = ["uv", "run", "uvicorn", "ray.main:app", "--host", host, "--port", str(port)]
     if os.environ.get("RAY_ENV") == "development":
         backend_cmd.append("--reload")
 
-    frontend_cmd = ["pnpm", "dev"]
+    frontend_cmd = ["pnpm", "dev", "--port", str(WEB_PORT)]
 
     if "backend" not in pids or not _service_port(host, port):
         _migrate()
@@ -371,7 +376,7 @@ def _start(args: argparse.Namespace) -> None:
     else:
         print("Backend already running.")
 
-    if "frontend" not in pids or not _service_port("127.0.0.1", 3000):
+    if "frontend" not in pids or not _service_port("127.0.0.1", WEB_PORT):
         print("Starting frontend...")
         frontend_proc = _run_bg(frontend_cmd, FRONTEND, LOG_FILE)
         pids["frontend"] = frontend_proc.pid
@@ -389,10 +394,10 @@ def _start(args: argparse.Namespace) -> None:
         print("WARNING: backend did not respond to /health. Check logs with './scripts/ray logs'")
 
     print(f"\nRay is starting at:")
-    print(f"  Frontend: http://127.0.0.1:3000")
+    print(f"  Frontend: http://127.0.0.1:{WEB_PORT}")
     print(f"  Backend:  http://{host}:{port}")
     if not args.no_browser:
-        url = "http://127.0.0.1:3000"
+        url = f"http://127.0.0.1:{WEB_PORT}"
         if platform.system() == "Darwin":
             subprocess.run(["open", url], check=False)
         elif platform.system() == "Linux":
@@ -414,14 +419,14 @@ def _stop(args: argparse.Namespace) -> None:
                 print(f"{name} (pid {pid}) was not running.")
     PID_FILE.unlink(missing_ok=True)
     if args.postgres:
-        subprocess.run(["docker", "stop", "ray-postgres"], check=False)
+        subprocess.run(["docker", "stop", DB_CONTAINER], check=False)
         print("Stopped postgres container.")
 
 
 def _status(args: argparse.Namespace) -> None:
-    backend_ok = _service_port("127.0.0.1", 8000)
-    frontend_ok = _service_port("127.0.0.1", 3000)
-    postgres_ok = _service_port("127.0.0.1", 5433)
+    backend_ok = _service_port("127.0.0.1", API_PORT)
+    frontend_ok = _service_port("127.0.0.1", WEB_PORT)
+    postgres_ok = _service_port("127.0.0.1", DB_PORT)
     health_ok = _health() if backend_ok else False
     print(f"Backend  (8000): {'running' if backend_ok else 'stopped'} {'(healthy)' if health_ok else ''}")
     print(f"Frontend (3000): {'running' if frontend_ok else 'stopped'}")
@@ -503,15 +508,15 @@ def _doctor(args: argparse.Namespace) -> None:  # noqa: ARG001
         ollama_ok = _service_port("127.0.0.1", 11434)
         checks.append(("Ollama (11434)", ollama_ok, "Start Ollama or switch preset: ./scripts/ray init --preset gemini"))
 
-    postgres_ok = _service_port("127.0.0.1", 5433)
+    postgres_ok = _service_port("127.0.0.1", DB_PORT)
     checks.append(("Postgres (5433)", postgres_ok, "Run './scripts/ray install' to start Postgres"))
 
-    backend_ok = _service_port("127.0.0.1", 8000)
+    backend_ok = _service_port("127.0.0.1", API_PORT)
     health_ok = _health() if backend_ok else False
     checks.append(("Backend (8000)", backend_ok, "Run './scripts/ray start'"))
     checks.append(("Backend health", health_ok, "Backend is reachable but /health failed; check logs"))
 
-    frontend_ok = _service_port("127.0.0.1", 3000)
+    frontend_ok = _service_port("127.0.0.1", WEB_PORT)
     checks.append(("Frontend (3000)", frontend_ok, "Run './scripts/ray start'"))
 
     max_name = max(len(name) for name, _, _ in checks)

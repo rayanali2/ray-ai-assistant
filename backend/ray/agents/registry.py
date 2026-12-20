@@ -21,6 +21,23 @@ class AgentSpec:
     tools: tuple[str, ...] = field(default=())
 
 
+_WORK = (
+    "jobs.list",
+    "jobs.control",
+    "workspaces.list",
+    "workspaces.save",
+    "workspaces.open",
+    "plans.save",
+    "plans.start",
+    "engineering.status",
+    "engineering.delegate",
+    "engineering.start_firstmate",
+    "ray.repair",
+    "ray.activate",
+    "ray.rollback",
+    "tools.inventory",
+)
+
 AGENTS: dict[str, AgentSpec] = {
     "executive": AgentSpec(
         name="executive",
@@ -33,6 +50,7 @@ AGENTS: dict[str, AgentSpec] = {
             "providers.ask",
             "providers.review_project",
             "providers.change_project",
+            *_WORK,
             "knowledge.search",
             "knowledge.read",
             "memory.search",
@@ -63,6 +81,11 @@ AGENTS: dict[str, AgentSpec] = {
         display_name="Planning Agent",
         description="Tasks, deadlines, priorities, scheduling, and time blocking.",
         tools=(
+            "plans.save",
+            "plans.start",
+            "jobs.list",
+            "workspaces.list",
+            "workspaces.open",
             "tasks.list",
             "tasks.create",
             "tasks.update",
@@ -88,6 +111,7 @@ AGENTS: dict[str, AgentSpec] = {
             "providers.ask",
             "providers.review_project",
             "providers.change_project",
+            *_WORK,
             "knowledge.search",
             "projects.get",
             "github.read_repo",

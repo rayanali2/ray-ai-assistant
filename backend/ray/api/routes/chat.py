@@ -50,6 +50,7 @@ async def send_message(
         input_modality=data.input_modality,
         output_modality=data.output_modality,
         project_id=data.project_id,
+        workspace_id=data.workspace_id,
         provider=data.provider,
     )
 

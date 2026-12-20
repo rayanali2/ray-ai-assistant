@@ -112,6 +112,38 @@ async def finished_since(
     return (await session.execute(stmt)).scalars().all()
 
 
+async def children(session: AsyncSession, parent_id: uuid.UUID) -> Sequence[Job]:
+    stmt = select(Job).where(Job.parent_id == parent_id).order_by(Job.created_at)
+    return (await session.execute(stmt)).scalars().all()
+
+
+async def due(session: AsyncSession) -> list[uuid.UUID]:
+    """Work that can go on by itself: its allowance has refilled, or whoever was
+    following it for an outside system is gone."""
+    now = datetime.now(UTC)
+    waiting = (
+        await session.execute(
+            select(Job).where(Job.state == "paused", Job.evidence.has_key("resume_at"))
+        )
+    ).scalars()
+    refilled = [
+        job.id for job in waiting if datetime.fromisoformat(job.evidence["resume_at"]) <= now
+    ]
+    unwatched = (
+        await session.execute(
+            select(Job.id).where(
+                Job.external_system != "",
+                or_(
+                    (Job.state == "queued") & (Job.attempts > 0),
+                    (Job.state == "running") & (Job.heartbeat_at < now - STALE_AFTER),
+                    (Job.state == "needs_you") & Job.evidence.has_key("waiting_for"),
+                ),
+            )
+        )
+    ).scalars()
+    return [*refilled, *unwatched]
+
+
 async def external(session: AsyncSession, system: str) -> Sequence[Job]:
     """Unfinished work that someone outside Ray is doing."""
     stmt = select(Job).where(Job.external_system == system, Job.state.not_in(FINISHED))

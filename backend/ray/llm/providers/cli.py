@@ -20,6 +20,7 @@ from ray.llm.base import (
     LimitWindow,
     LLMError,
     LLMProvider,
+    NotSetUpError,
     ProviderInfo,
     ProviderUnavailableError,
     RateLimitedError,
@@ -92,10 +93,10 @@ class CLIProvider(LLMProvider):
         return f"In a terminal, {install}, then `{self.login_command}`."
 
     def not_installed(self) -> ProviderUnavailableError:
-        return ProviderUnavailableError(f"not installed. {self._set_up()}", provider=self.name)
+        return NotSetUpError(f"not installed. {self._set_up()}", provider=self.name)
 
     def unavailable(self, reason: str) -> ProviderUnavailableError:
-        return ProviderUnavailableError(
+        return NotSetUpError(
             f"{reason}. Run `{self.login_command}` in a terminal, then try again.",
             provider=self.name,
         )
@@ -136,7 +137,7 @@ class CLIProvider(LLMProvider):
         return True
 
     def chosen_model(self, request: CompletionRequest) -> str:
-        return self.model
+        return request.model or self.model
 
     def failure(self, message: str, reason: str) -> LLMError:
         """Classify a CLI's error text without repeating it."""
@@ -243,6 +244,9 @@ class CLIProvider(LLMProvider):
                         if not line.strip():
                             continue
                         chunk, tool = self._read(line, emitted)
+                        if chunk.usage is not None and not chunk.usage.model:
+                            named = replace(chunk.usage, model=self.chosen_model(request))
+                            chunk = replace(chunk, usage=named)
                         if tool and opening is not None:
                             opening = ""
                             emitted = False
@@ -312,8 +316,18 @@ class CLIProvider(LLMProvider):
     async def report(self, *args: str) -> object:
         """What the CLI says about the account itself, as JSON. None if it would not say."""
         binary = await asyncio.to_thread(self.executable)
-        if binary is None:
+        return await self.ask(binary, *args) if binary else None
+
+    async def ask(self, binary: str, *args: str) -> object:
+        text = await self.listing(binary, *args)
+        try:
+            report: object = json.loads(text)
+        except ValueError:
             return None
+        return report
+
+    async def listing(self, binary: str, *args: str) -> str:
+        """What a command prints about the account. Empty if it fails."""
         # One empty folder for every reading: a CLI can keep a cache for each folder it
         # has ever been started in.
         cwd = Path(gettempdir()) / "ray-limits"
@@ -331,17 +345,18 @@ class CLIProvider(LLMProvider):
                     stderr=asyncio.subprocess.DEVNULL,
                 )
                 output, _ = await proc.communicate()
-            report: object = json.loads(output)
-        except (OSError, ValueError, TimeoutError):
-            return None
+        except (OSError, TimeoutError):
+            return ""
         finally:
             if proc is not None and proc.returncode is None:
                 with contextlib.suppress(ProcessLookupError):
                     proc.kill()
                 await proc.wait()
-        return report
+        return output.decode(errors="replace")
 
     def timeout_for(self, request: CompletionRequest) -> float:
+        if request.timeout_seconds is not None:
+            return request.timeout_seconds
         return self.timeout_seconds if request.effort == "quick" else self.thorough_timeout
 
 

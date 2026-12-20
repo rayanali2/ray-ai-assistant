@@ -9,6 +9,7 @@ import pytest
 from ray.config import Settings
 from ray.llm.base import (
     CompletionRequest,
+    LLMError,
     LLMMessage,
     ProviderRequestError,
     ProviderUnavailableError,
@@ -121,7 +122,7 @@ async def test_ollama_stream_http_status_matches_complete(status):
 
 
 @pytest.mark.parametrize("failure", [404, 429, 500, 503, "connection", "read"])
-async def test_ollama_stream_falls_back_before_first_chunk(failure):
+async def test_an_ollama_fault_is_shown_and_not_answered_by_someone_else(failure):
     def handler(request):
         if failure == "connection":
             raise httpx.ConnectError("connection refused", request=request)
@@ -134,10 +135,10 @@ async def test_ollama_stream_falls_back_before_first_chunk(failure):
     registry.register("claude_cli", FakeProvider(["from claude"], name="claude_cli"))
     degradations = []
     try:
-        chunks = [chunk async for chunk in registry.stream(REQUEST, on_degrade=degradations.append)]
-        assert "".join(chunk.text for chunk in chunks) == "from claude"
-        assert registry.active_provider == "claude_cli"
-        assert [event.failed_provider for event in degradations] == ["ollama"]
+        stream = registry.stream(REQUEST, on_degrade=degradations.append)
+        with pytest.raises(LLMError):
+            _ = [chunk async for chunk in stream]
+        assert degradations == []
     finally:
         await registry.aclose()
 
