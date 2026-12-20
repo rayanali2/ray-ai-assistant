@@ -195,10 +195,12 @@ Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and fi
 its first-run setup before clicking **Install Ray**. Docker is not bundled.
 
 The app is currently unsigned: right-click → **Open** on first launch. If macOS
-still quarantines the downloaded app, after verifying its source run:
+says it is blocked or **damaged**, check that you downloaded it from this repository,
+then run:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/Ray.app
+codesign --force --deep --sign - /Applications/Ray.app
 ```
 
 Click **Install Ray** to bootstrap without Homebrew or terminal commands. Ray

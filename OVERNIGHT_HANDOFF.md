@@ -132,8 +132,9 @@ The test suite now refuses to run against any database not named `*_test`.
   tell it to set that aside. In chat it cannot change files, but it could read them.
 * Antigravity always loads `~/.gemini/GEMINI.md` in the same way. Ray blocks every file,
   command and web tool for it, and in tests it could not read a private file when told to.
-* Ray.app is unsigned, so macOS blocks it the first time. Open System Settings, Privacy &
-  Security, and choose **Open Anyway**.
+* macOS called Ray.app "damaged" because the download is unsigned. Your copy matched the
+  0.2.2 release on GitHub exactly, so its download block was removed and it was signed
+  locally. A new download will need the same two commands, which are in the README.
 * Your uncommitted edit to `scripts/ray` was already there when I started. It is included in
   the first commit.
 * The first answer after a restart can take about five seconds longer while Gemini's busy
