@@ -17,7 +17,7 @@ from ray.domain.work import FINISHED, JobAction, JobKind
 from ray.integrations import inventory, itself
 from ray.integrations.codevisor import Codevisor
 from ray.integrations.firstmate import SESSION, FirstMate
-from ray.llm.catalog import BY_NAME, label_for
+from ray.llm.catalog import label_for
 from ray.schemas import WorkspaceWrite
 from ray.services import job_service, policy_service, space_service, workspace_service
 from ray.services.errors import ServiceError
@@ -550,7 +550,7 @@ WORK_TOOLS: tuple[Tool, ...] = (
         standing_allow_eligible=False,
         summarise=lambda args: (
             f"Give {'Codevisor' if args.get('to') == 'codevisor' else 'FirstMate'} this work in "
-            f"{args.get('project')}: {args.get('task')}. {args.get('note')}"
+            f"{args.get('project')}: {str(args.get('task')).rstrip('.')}. {args.get('note')}"
         ),
         timeout_seconds=90,
     ),

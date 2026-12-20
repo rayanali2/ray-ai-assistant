@@ -20,6 +20,15 @@ from ray.schemas import LimitRead, WorkspaceRead
 # answers can still start work through a tool.
 _WORDING: tuple[tuple[Intent, str], ...] = (
     (
+        "coordinate",
+        r"\b(?:have|ask|tell|get|let|give|hand|send|use)\b[^.?!]{0,80}\b(?:first\s?mate|codevisor)\b",
+    ),
+    (
+        "repair",
+        r"\b(?:fix|repair|improve|upgrade|change) (?:yourself|ray|your own|how you|the way you)\b"
+        r"|\b(?:bug|problem|something wrong) (?:in|with) (?:you|ray|yourself)\b",
+    ),
+    (
         "plan",
         r"\bbrain\s?dump\b|\b(?:make|write|draft|build|create|give me|need|work out)\s+"
         r"(?:me\s+)?(?:a|an|the|my)\s+(?:[\w-]+\s+){0,3}(?:plan|roadmap|strategy)\b"

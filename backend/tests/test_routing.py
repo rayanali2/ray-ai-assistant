@@ -48,6 +48,11 @@ CLAUDE = [ModelInfo("opus", "", ()), ModelInfo("sonnet", "", ())]
         ("What are people saying about the new phone", "research"),
         ("x = 3 on the left side", "chat"),
         ("word " * 300, "plan"),
+        ("Have First Mate fix the importer with two workers", "coordinate"),
+        ("What is FirstMate doing?", "chat"),
+        ("Ray, improve how you routed that", "repair"),
+        ("There's a bug in you, the mic closes early", "repair"),
+        ("Fix the bug in my parser", "chat"),
     ],
 )
 def test_wording_decides_the_kind_of_work(message: str, intent: str) -> None:
