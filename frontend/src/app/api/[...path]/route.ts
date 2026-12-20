@@ -35,7 +35,9 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
   const responseType = upstream.headers.get("content-type") ?? "application/json";
   const responseBody = responseType.startsWith("text/event-stream")
     ? upstream.body
-    : await upstream.text();
+    : responseType.startsWith("audio/")
+      ? await upstream.arrayBuffer() // Sound is bytes; reading it as text would ruin it.
+      : await upstream.text();
 
   return new Response(responseBody, {
     status: upstream.status,

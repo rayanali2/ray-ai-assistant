@@ -231,8 +231,13 @@ class Settings(BaseSettings):
     # Directory where downloaded Piper/openWakeWord models live. TTS resolves a
     # relative tts_voice against this directory.
     voice_models_dir: str = "~/.local/share/ray/voices"
-    # Path to a Piper .onnx voice model. A bare filename is resolved inside voice_models_dir.
-    tts_voice: str = "en_US-lessac-low.onnx"
+    # Which voice speaks. "kokoro:<name>" is a Kokoro voice (see ray.voice.providers.kokoro);
+    # anything else is the path to a Piper .onnx model, and a bare filename is resolved
+    # inside voice_models_dir. The owner's choice in Settings wins over this.
+    tts_voice: str = "kokoro:bf_emma"
+    # Spoken instead when the Kokoro files are missing.
+    tts_fallback_voice: str = "en_US-lessac-medium.onnx"
+    kokoro_model: str = "kokoro-v1.0.onnx"
     tts_length_scale: float = 1.0
     # Path to an openWakeWord .tflite model. Empty disables server-side wake word.
     wake_word_model: str = ""
