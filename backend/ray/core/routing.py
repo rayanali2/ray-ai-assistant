@@ -41,7 +41,9 @@ _WORDING: tuple[tuple[Intent, str], ...] = (
         "plan",
         r"\bbrain\s?dump\b|\b(?:make|write|draft|build|create|give me|need|work out)\s+"
         r"(?:me\s+)?(?:a|an|the|my)\s+(?:[\w-]+\s+){0,3}(?:plan|roadmap|strategy)\b"
-        r"|\bplan (?:out|this|how)\b|\bhelp me (?:plan|prioriti[sz]e)\b",
+        r"|\bplan (?:out|this|how)\b|\bhelp me (?:plan|prioriti[sz]e)\b"
+        r"|\b(?:make|turn|put|organi[sz]e)\s+(?:this|that|it|these|them|all of (?:this|that))\s+"
+        r"into\s+(?:a\s+)?(?:plan|schedule|to-?do list)\b",
     ),
     (
         "design",

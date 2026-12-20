@@ -278,6 +278,8 @@ def test_the_real_defaults_send_conversation_to_chatgpt_and_app_work_to_a_strong
         ("can you click the play button in Spotify", "act"),
         ("what's the capital of France", "chat"),
         ("open a pull request plan for me", "chat"),
+        ("Make that into a plan but don't start anything", "plan"),
+        ("can you turn all of this into a plan", "plan"),
     ],
 )
 def test_app_work_is_recognised(said: str, intent: str) -> None:
