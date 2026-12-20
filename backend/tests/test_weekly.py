@@ -6,7 +6,15 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from ray.domain.weekly import Decision, Reading, Situation, decide, kept, must_stop
+from ray.domain.weekly import (
+    Decision,
+    Reading,
+    Situation,
+    decide,
+    expected_left,
+    kept,
+    must_stop,
+)
 from ray.domain.work import NightPolicy, Policy
 
 TORONTO = ZoneInfo("America/Toronto")
@@ -336,3 +344,10 @@ def test_it_stops_when_the_week_starts_again_or_the_reading_goes_stale() -> None
     assert stopping(situation(LATER, RESET + timedelta(minutes=2))) == ""
     assert "confirmed" in stopping(situation(LATER, age=25))
     assert "confirmed" in stopping(situation(LATER, week=None))
+
+
+def test_a_projection_follows_the_pace_so_far() -> None:
+    halfway = Reading(70, RESET, RESET - timedelta(days=3.5))
+    assert expected_left(halfway, RESET - timedelta(days=3.5)) == pytest.approx(40)
+    assert expected_left(halfway, RESET - timedelta(days=6.5)) is None
+    assert expected_left(Reading(10, RESET, RESET), RESET - timedelta(days=5)) == 0

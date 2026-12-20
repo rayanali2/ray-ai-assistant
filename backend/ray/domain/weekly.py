@@ -192,6 +192,17 @@ def kept(policy: Policy, provider: str, resets_at: datetime | None, now: datetim
     return floor + (reserve - floor) * min(max(share, 0.0), 1.0)
 
 
+def expected_left(reading: Reading, now: datetime) -> float | None:
+    """A projection, not a reading: what would be left at the reset if the rest of the week
+    went like the part that is over. None in the first day, when that says little."""
+    if reading.resets_at is None or reading.resets_at <= now:
+        return None
+    elapsed = timedelta(days=7) - (reading.resets_at - now)
+    if elapsed < timedelta(days=1):
+        return None
+    return max(100 - (100 - reading.left) * (timedelta(days=7) / elapsed), 0.0)
+
+
 def _doubts(policy: Policy, reading: Reading | None, now: datetime, name: str) -> list[str]:
     """Why a reading cannot be relied on."""
     if reading is None:

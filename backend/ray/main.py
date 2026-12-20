@@ -27,7 +27,8 @@ from ray.api.routes import (
     workflows,
 )
 from ray.config import get_settings
-from ray.core.jobs import dispose_runner, get_runner
+from ray.core import night
+from ray.core.jobs import Handler, dispose_runner, get_runner
 from ray.core.scheduler import start_scheduler, stop_scheduler
 from ray.db.session import dispose_engine
 from ray.llm.registry import dispose_registry, get_registry
@@ -50,6 +51,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     ]
     log.info("ray.startup", env=settings.env, llm_chain=chain)
     get_registry().on_call = provider_service.remember
+    get_runner().register(night.KIND, Handler(night.carry_out))
     await get_runner().recover()
     start_scheduler()
     yield

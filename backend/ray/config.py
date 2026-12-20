@@ -120,6 +120,12 @@ class Settings(BaseSettings):
         default_factory=list
     )
 
+    # SleepyToken, which carries out approved work unattended. Empty means the one that
+    # scripts/build-sleepytoken installed. The checksum, if set, must match it.
+    sleepytoken_binary: str = ""
+    sleepytoken_sha256: str = ""
+    night_check_seconds: float = Field(default=600.0, gt=0)
+
     # The second brain: an Obsidian vault read from disk. Only excerpts that match
     # the question are ever sent to a provider.
     obsidian_vault: str = ""
