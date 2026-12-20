@@ -3,10 +3,11 @@
 Google ended Gemini CLI access for personal plans on 18 June 2026 and points them here.
 """
 
+import asyncio
 import json
 from datetime import datetime
 
-from ray.llm.base import CompletionRequest, LimitWindow, Usage
+from ray.llm.base import CompletionRequest, LimitWindow, ModelInfo, Usage
 from ray.llm.providers.cli import CLIProvider, number
 
 # Applied to this run only and never saved. Antigravity is an agent: left alone it opens
@@ -43,10 +44,12 @@ class AntigravityCLIProvider(CLIProvider):
         args = ["--input-format", "stream-json", "--output-format", "stream-json"]
         args += ["--disable-slash-commands", "--settings", _SETTINGS]
         # A model named with its effort, like gemini-4-neon-high, refuses a second one.
-        if request.effort == "quick" and not self.model.endswith(_EFFORTS):
-            args += ["--effort", "low"]
-        if self.model:
-            args += ["--model", self.model]
+        model = self.chosen_model(request)
+        reasoning = request.reasoning or ("low" if request.effort == "quick" else "")
+        if reasoning and not model.endswith(_EFFORTS):
+            args += ["--effort", reasoning]
+        if model:
+            args += ["--model", model]
         return args
 
     def prompt(self, request: CompletionRequest) -> str:
@@ -80,12 +83,35 @@ class AntigravityCLIProvider(CLIProvider):
             input_tokens=number(usage, "input_tokens") + cached,
             cached_tokens=cached,
             output_tokens=number(usage, "output_tokens"),
-            model=self.model,
         )
+
+    async def list_models(self) -> list[ModelInfo]:
+        binary = await asyncio.to_thread(self.executable)
+        return parse_models(await self.listing(binary, "models")) if binary else []
 
     async def read_limits(self) -> list[LimitWindow]:
         """``agy usage`` is answered by the CLI itself, so this costs no tokens."""
         return parse_usage(await self.report("usage", "--json"))
+
+
+def parse_models(text: str) -> list[ModelInfo]:
+    """One line for each model and effort. A Google plan is for Google's models, so the
+    other vendors' models that the CLI also sells are left out."""
+    efforts: dict[str, list[str]] = {}
+    labels: dict[str, str] = {}
+    for line in text.splitlines():
+        name, _, label = line.partition("\t")
+        suffix = next((effort for effort in _EFFORTS if name.endswith(effort)), "")
+        if not suffix or not name.startswith("gemini"):
+            continue
+        family = name.removesuffix(suffix)
+        efforts.setdefault(family, []).append(suffix[1:])
+        labels[family] = label.partition(" (")[0]
+    order = [effort[1:] for effort in _EFFORTS]
+    return [
+        ModelInfo(name, labels[name], tuple(sorted(found, key=order.index)))
+        for name, found in efforts.items()
+    ]
 
 
 def parse_usage(report: object) -> list[LimitWindow]:

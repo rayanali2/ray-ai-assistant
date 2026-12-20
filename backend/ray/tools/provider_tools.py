@@ -5,15 +5,20 @@ failed. Nothing here substitutes one model's answer for another's.
 """
 
 import asyncio
+import re
+import uuid
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 from typing import Any
 
 from ray.config import get_settings
+from ray.core import addressing, plans
+from ray.core.jobs import get_runner
+from ray.domain.work import Intent, JobKind
 from ray.llm.base import CompletionRequest, LLMError, LLMMessage
-from ray.llm.catalog import CATALOG, ProviderEntry, resolve
+from ray.llm.catalog import BY_NAME, CATALOG, ProviderEntry, label_for, resolve
 from ray.llm.registry import get_registry, pinned_provider, pinned_to
-from ray.services import workspace_service
+from ray.services import job_service, workspace_service
 from ray.services.errors import ServiceError
 from ray.tools.manager import Tool, ToolContext
 
@@ -34,7 +39,6 @@ async def ask_provider(
     task: str,
     *,
     workspace: Path | None = None,
-    can_edit: bool = False,
     system: str = _BRIEF + _HONEST,
 ) -> dict[str, object]:
     """One provider's own answer, or the reason it gave none."""
@@ -43,7 +47,6 @@ async def ask_provider(
         system=system,
         effort="thorough",
         workspace=workspace,
-        can_edit=can_edit,
     )
     try:
         with pinned_to(entry.name):
@@ -93,13 +96,58 @@ def _coder(arguments: dict[str, object]) -> ProviderEntry:
     return entry
 
 
-def _prepare_change(arguments: dict[str, object]) -> dict[str, object]:
-    project = workspace_service.find(str(arguments.get("project", "")))
+async def _prepare_change(ctx: ToolContext, arguments: dict[str, object]) -> dict[str, object]:
+    project = await asyncio.to_thread(workspace_service.find, str(arguments.get("project", "")))
     return {
         "project": project.name,
+        "title": str(arguments.get("title") or _task(arguments))[:120],
         "task": _task(arguments),
-        "provider": _coder(arguments).name,
+        "acceptance": arguments.get("acceptance") or [],
+        **await job_choices(ctx, "code", str(arguments.get("provider") or "")),
     }
+
+
+def named_provider(request: str, wanted: str) -> str:
+    """Whom the person named. A name that only the model came up with does not count."""
+    address = addressing.read(request)
+    if address.named:
+        return address.named[0].entry.name
+    if wanted and _mentioned(said := _entries(wanted)[0], request):
+        return said.name
+    return ""
+
+
+async def job_choices(ctx: ToolContext, intent: Intent, wanted: str) -> dict[str, object]:
+    """Who does a job, on which model, as it is shown for approval and then followed.
+
+    Whoever the person named does it. A provider that only the model chose does not
+    count, because the person has a route of their own for this kind of work.
+    """
+    address = addressing.read(ctx.request)
+    selected: str = pinned_provider() or ""
+    if wanted and not address.named:
+        said = _entries(wanted)[0]
+        if _mentioned(said, ctx.request):
+            selected = said.name
+    route = await plans.route_for(
+        ctx.session, ctx.user_id, intent, selected, address=address, workspace_id=ctx.workspace_id
+    )
+    if BY_NAME[route.provider].projects != "edit":
+        raise ServiceError(f"{label_for(route.provider)} cannot change a project.")
+    return {
+        "provider": route.provider,
+        "route": route.model_dump(mode="json"),
+        "request": ctx.request,
+        "workspace_id": str(ctx.workspace_id) if ctx.workspace_id else "",
+    }
+
+
+def _mentioned(entry: ProviderEntry, request: str) -> bool:
+    said = request.lower()
+    return any(
+        re.search(rf"\b{re.escape(name.lower())}\b", said)
+        for name in (entry.label, *entry.aliases, *entry.families)
+    )
 
 
 async def _review(_: ToolContext, arguments: dict[str, object]) -> dict[str, object]:
@@ -117,24 +165,35 @@ async def _review(_: ToolContext, arguments: dict[str, object]) -> dict[str, obj
     return {"project": repository.name, **result}
 
 
-async def _change(_: ToolContext, arguments: dict[str, object]) -> dict[str, object]:
-    task, entry = _task(arguments), _coder(arguments)
-    repository = await asyncio.to_thread(workspace_service.find, str(arguments.get("project", "")))
-    async with workspace_service.changing(repository) as (directory, branch):
-        result = await ask_provider(
-            entry,
-            task,
-            workspace=directory,
-            can_edit=True,
-            system=f"{_BRIEF} The working directory is a separate checkout of the project. "
-            "Make the change there. Do not commit, push, or touch anything outside it. "
-            "Finish with a short summary of what you changed and what you could not check.",
-        )
-        changed = await workspace_service.changes(directory, repository)
-    report: dict[str, object] = {"project": repository.name, **result, "changes": changed}
-    if changed:
-        report |= {"branch": branch, "folder": str(directory)}
-    return report
+async def start_job(
+    ctx: ToolContext, kind: JobKind, arguments: dict[str, object]
+) -> dict[str, object]:
+    """Turn an approved call into a job that outlives it. One approval makes one job."""
+    space = str(arguments.get("workspace_id") or "")
+    route = arguments.get("route")
+    job, _ = await job_service.create(
+        ctx.session,
+        ctx.user_id,
+        kind=kind,
+        title=str(arguments["title"]),
+        request=str(arguments.get("request") or ctx.request),
+        key=job_service.request_key(str(ctx.invocation_id or uuid.uuid4())),
+        contract={
+            key: arguments[key]
+            for key in ("project", "task", "acceptance", "constraints", "errors", "base", "harness")
+            if arguments.get(key)
+        },
+        route=route if isinstance(route, dict) else {},
+        conversation_id=ctx.conversation_id,
+        workspace_id=uuid.UUID(space) if space else None,
+        external_system=kind if kind in ("firstmate", "codevisor") else "",
+    )
+    get_runner().start(job.id)
+    return {"job": str(job.id), "title": job.title, "state": "running"}
+
+
+async def _change(ctx: ToolContext, arguments: dict[str, object]) -> dict[str, object]:
+    return await start_job(ctx, "project", arguments)
 
 
 def _string(description: str) -> dict[str, object]:
@@ -150,6 +209,35 @@ _WORK: dict[str, Any] = {
     },
     "required": ["project", "task"],
 }
+_CHANGE: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        **_WORK["properties"],
+        "title": _string("A few words naming the change."),
+        "acceptance": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "What must be true when it is done.",
+        },
+        "provider": {
+            "type": "string",
+            "enum": ["Claude", "ChatGPT"],
+            "description": "Only if the user named one.",
+        },
+    },
+    "required": ["project", "title", "task"],
+}
+
+
+def who(arguments: dict[str, object]) -> str:
+    """The provider, model and effort an approval is about."""
+    route = arguments.get("route")
+    chosen = route if isinstance(route, dict) else {}
+    details = [str(chosen[key]) for key in ("model", "effort") if chosen.get(key)]
+    label = label_for(str(arguments.get("provider", "")))
+    return f"{label} ({', '.join(details)})" if details else label
+
+
 # Longer than the provider's own limit, so the provider's error is the one reported.
 _TIMEOUT = get_settings().delegation_timeout_seconds + 30
 
@@ -183,17 +271,16 @@ PROVIDER_TOOLS: tuple[Tool, ...] = (
     ),
     Tool(
         name="providers.change_project",
-        description="Have a coding provider change one of the user's projects on a new "
-        "branch in a separate checkout. Asks the user first.",
-        parameters=_WORK,
+        description="Have a coding provider change one of the user's projects, in the "
+        "background, on a new branch in a separate checkout. Its tests are run. Nothing is "
+        "merged or pushed. Asks the user first.",
+        parameters=_CHANGE,
         handler=_change,
         prepare=_prepare_change,
         side_effect=True,
-        standing_allow_eligible=False,
+        # It ends in a branch nobody has merged, so it can always be thrown away.
         summarise=lambda args: (
-            f"Let {_coder(args).label} change {args.get('project')} on a new branch: "
-            f"{args.get('task')}"
+            f"Let {who(args)} change {args.get('project')} on a new branch: {args.get('task')}"
         ),
-        timeout_seconds=_TIMEOUT,
     ),
 )

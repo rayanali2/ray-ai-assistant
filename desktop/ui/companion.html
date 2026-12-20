@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>Ray companion</title>
+  <link rel="stylesheet" href="companion.css">
+  <script src="companion-shape.js" defer></script>
+  <script src="companion.js" defer></script>
+</head>
+<body data-stage="dot" data-edge="right">
+  <svg id="silhouette" aria-hidden="true"><path/></svg>
+  <main id="shape" aria-label="Ray companion">
+    <button id="dot" type="button" aria-expanded="false" aria-controls="rail"><span id="dot-mark"></span><span id="peek" aria-hidden="true"></span></button>
+    <nav id="rail" aria-label="Ray"></nav>
+    <section id="detail" aria-labelledby="detail-title" tabindex="-1"></section>
+  </main>
+  <p id="live" role="status"></p>
+</body>
+</html>

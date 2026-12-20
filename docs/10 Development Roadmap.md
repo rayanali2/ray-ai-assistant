@@ -472,3 +472,24 @@ all original voice/privacy or platform goals are complete.
 Directions that are not yet in a phase live as short notes in this repo's issue tracker
 or as `## Future` subsections inside ADRs. A direction is only promoted into a phase when
 it has clear entry criteria and does not destabilize the current phase.
+
+## Next phase: agents away from this Mac
+
+Not built, and nothing today depends on it. The goal is to start and follow work from a phone
+or another computer while Ray stays the one place that plans, approves and remembers.
+
+What it can build on: durable jobs with leases, the approval gate, per-job branches, and the
+FirstMate and Codevisor hand-offs.
+
+Order, each step useful alone:
+
+1. **Read-only status from elsewhere.** Needs a signed-in, encrypted route to this Mac. Ray
+   listens on this machine only, and that stays the default.
+2. **Approvals from elsewhere**, for a named device that can be revoked, showing the same exact
+   payload as here.
+3. **Remote runners** that lease a job, receive one repository and a task, and return a branch.
+   They never receive notes, memory, mail or sign-ins.
+4. **Several runners** with limits on cost and count for each job.
+
+To decide first: how a device proves who it is, what a lost device can do, and who pays for
+remote machines. No public address, paid service or wider permission without the owner's say.

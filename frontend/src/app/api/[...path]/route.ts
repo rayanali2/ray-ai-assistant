@@ -15,7 +15,7 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
 
   let body: BodyInit | undefined;
   if (request.method !== "GET" && request.method !== "DELETE" && request.method !== "HEAD") {
-    body = await request.text();
+    body = await request.arrayBuffer();
   }
 
   let upstream: Response;

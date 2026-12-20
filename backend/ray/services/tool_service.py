@@ -10,7 +10,7 @@ that forgets to write it.
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ray.db.models import Project, Task, ToolInvocation, ToolPermission
@@ -93,6 +93,21 @@ async def get_pending(
         ToolInvocation.status == InvocationStatus.PENDING_APPROVAL,
     )
     return (await session.execute(stmt)).scalar_one_or_none()
+
+
+async def take(session: AsyncSession, invocation_id: uuid.UUID) -> bool:
+    """Mark a pending call as approved. Only one caller ever succeeds."""
+    taken = await session.scalar(
+        update(ToolInvocation)
+        .where(
+            ToolInvocation.id == invocation_id,
+            ToolInvocation.status == InvocationStatus.PENDING_APPROVAL,
+        )
+        .values(status=InvocationStatus.APPROVED)
+        .returning(ToolInvocation.id)
+    )
+    await session.commit()
+    return taken is not None
 
 
 async def list_pending(session: AsyncSession, user_id: uuid.UUID) -> list[ToolInvocationRead]:

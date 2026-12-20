@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+"""Switch Ray to another version of itself, and back.
+
+    ./scripts/ray-release activate <commit>   # back up, switch, check, or go back
+    ./scripts/ray-release rollback            # return to the version before
+    ./scripts/ray-release status
+
+It runs outside Ray, with nothing but Python, git and Docker, so a Ray that will not
+start cannot get in its way. Each activation leaves a copy of this file at `.ray/recover`,
+taken from the version that worked:
+
+    python3 .ray/recover rollback
+
+No branch is moved and nothing is merged. It goes back by itself at most once.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import fcntl
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
+from datetime import datetime
+from pathlib import Path
+
+HERE = Path(__file__).resolve()
+ROOT = Path(os.environ.get("RAY_CHECKOUT") or HERE.parent.parent).resolve()
+STATE = ROOT / ".ray" / "release.json"
+KEPT_TABLES = ("users", "conversations", "messages", "memories", "tasks")
+
+
+class Failed(Exception):
+    """A step that did not work, in words a person can act on."""
+
+
+def settings() -> dict[str, str]:
+    found: dict[str, str] = {}
+    with contextlib.suppress(OSError):
+        for line in (ROOT / ".env").read_text().splitlines():
+            key, sep, value = line.partition("=")
+            if sep and not key.startswith("#"):
+                found[key.strip()] = value.strip().strip('"')
+    return {**found, **{k: v for k, v in os.environ.items() if k.startswith("RAY_")}}
+
+
+def run(*command: str, cwd: Path = ROOT, timeout: float = 900) -> str:
+    try:
+        done = subprocess.run(
+            command, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False,
+            env={**os.environ, **settings()},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise Failed(f"{command[0]} could not be run: {type(exc).__name__}") from exc
+    if done.returncode:
+        said = (done.stderr or done.stdout).strip()[-1500:]
+        raise Failed(f"{' '.join(command[:3])} failed:\n{said}")
+    return done.stdout.strip()
+
+
+def say(text: str) -> None:
+    print(f"{datetime.now():%H:%M:%S}  {text}", flush=True)
+
+
+def read_state() -> dict[str, object]:
+    try:
+        state = json.loads(STATE.read_text())
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def write_state(**changes: object) -> dict[str, object]:
+    state = {**read_state(), **changes, "at": datetime.now().astimezone().isoformat()}
+    STATE.parent.mkdir(exist_ok=True)
+    fresh = STATE.with_suffix(".new")
+    fresh.write_text(json.dumps(state, indent=2))
+    fresh.replace(STATE)
+    return state
+
+
+@contextlib.contextmanager
+def only_one() -> Iterator[None]:
+    (ROOT / ".ray").mkdir(exist_ok=True)
+    with (ROOT / ".ray" / "release.lock").open("w") as lock:
+        try:
+            # Freed by the system when this process ends, however it ends.
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise Failed("Another switch is already under way.") from exc
+        yield
+
+
+# -- the database -------------------------------------------------------------
+
+
+def database() -> tuple[str, str]:
+    name = settings().get("RAY_DATABASE_URL", "/ray").rpartition("/")[2].partition("?")[0]
+    return settings().get("RAY_DB_CONTAINER", "ray-postgres"), name
+
+
+def sql(query: str) -> str:
+    container, name = database()
+    return run("docker", "exec", container, "psql", "-U", "ray", "-d", name, "-Atc", query)
+
+
+def counts() -> dict[str, int]:
+    return {table: int(sql(f"select count(*) from {table}")) for table in KEPT_TABLES}
+
+
+def schema() -> str:
+    return sql("select version_num from alembic_version")
+
+
+def back_up(folder: Path) -> Path:
+    container, name = database()
+    folder.mkdir(parents=True, mode=0o700)
+    target = folder / "ray.dump"
+    with target.open("wb") as out:
+        target.chmod(0o600)
+        done = subprocess.run(
+            ["docker", "exec", container, "pg_dump", "-U", "ray", "-Fc", name],
+            stdout=out, stderr=subprocess.PIPE, check=False,
+        )
+    if done.returncode:
+        raise Failed(f"The backup failed: {done.stderr.decode(errors='replace')[:300]}")
+    with target.open("rb") as dump:
+        readable = subprocess.run(
+            ["docker", "exec", "-i", container, "pg_restore", "--list"],
+            stdin=dump, capture_output=True, check=False,
+        )
+    if readable.returncode or b"TABLE DATA public messages" not in readable.stdout:
+        raise Failed("The backup could not be read back, so nothing was changed.")
+    if (ROOT / ".env").is_file():
+        shutil.copy2(ROOT / ".env", folder / "env.backup")
+        (folder / "env.backup").chmod(0o600)
+    return target
+
+
+def restore(dump: Path) -> None:
+    """Put the backup back beside the present database, then swap the two. Nothing is
+    deleted, and a restore that fails has changed nothing."""
+    container, name = database()
+    fresh, kept = f"{name}_restored", f"{name}_until_{datetime.now():%Y%m%d_%H%M%S}"
+
+    def admin(command: str) -> None:
+        run("docker", "exec", container, "psql", "-U", "ray", "-d", "postgres",
+            "-v", "ON_ERROR_STOP=1", "-qc", command)
+
+    admin(f'drop database if exists "{fresh}"')
+    admin(f'create database "{fresh}"')
+    with dump.open("rb") as source:
+        done = subprocess.run(
+            ["docker", "exec", "-i", container, "pg_restore", "-U", "ray", "-d", fresh,
+             "--single-transaction"],
+            stdin=source, capture_output=True, check=False,
+        )  # fmt: skip
+    if done.returncode:
+        raise Failed(f"The backup did not go back in: {done.stderr.decode(errors='replace')[:300]}")
+    admin(f"select pg_terminate_backend(pid) from pg_stat_activity where datname = '{name}'")
+    # One command is one transaction, so there is always a database with Ray's name.
+    admin(
+        f'alter database "{name}" rename to "{kept}"; '
+        f'alter database "{fresh}" rename to "{name}"'
+    )
+    say(f"The newer database is kept as {kept}")
+
+
+# -- the service --------------------------------------------------------------
+
+
+def address(path: str, *, web: bool = False) -> str:
+    known = settings()
+    port = known.get("RAY_WEB_PORT", "3000") if web else known.get("RAY_PORT", "8000")
+    return f"http://127.0.0.1:{port}{path}"
+
+
+def ask(path: str, *, web: bool = False, method: str = "GET", timeout: float = 20) -> object:
+    token = settings().get("RAY_API_TOKEN", "")
+    headers = {} if web else {"Authorization": f"Bearer {token}"}
+    request = urllib.request.Request(address(path, web=web), method=method, headers=headers)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        body = response.read()
+    try:
+        return json.loads(body)
+    except ValueError:
+        return body.decode(errors="replace")
+
+
+def answers(path: str, *, web: bool) -> None:
+    """The window is slower to come up than the rest, so it gets a minute."""
+    for attempt in range(30):
+        try:
+            ask(path, web=web, timeout=90)
+            return
+        except (OSError, ValueError) as exc:
+            if attempt == 29 or not web:
+                raise Failed(f"This version is not healthy: {path} gave {exc}.") from exc
+        time.sleep(2)
+
+
+def healthy(before: dict[str, int]) -> None:
+    """Raise unless Ray answers, its window loads, and the existing data is still there."""
+    problem = "it did not answer"
+    for _ in range(45):
+        try:
+            report = ask("/health", timeout=5)
+            if isinstance(report, dict) and report.get("database") == "connected":
+                break
+            problem = "it cannot reach its database"
+        except (OSError, ValueError):
+            pass
+        time.sleep(1)
+    else:
+        raise Failed(f"This version is not healthy: {problem}.")
+    for path, web in (("/chat/history", False), ("/approvals", False), ("/", True)):
+        answers(path, web=web)
+    lost = [table for table, count in counts().items() if count < before.get(table, 0)]
+    if lost:
+        raise Failed(f"This version is missing data from: {', '.join(lost)}.")
+
+
+def drain() -> None:
+    """Let running work save its place. An older Ray has no such request, which is fine."""
+    with contextlib.suppress(OSError, ValueError, urllib.error.HTTPError):
+        ask("/system/drain", method="POST", timeout=40)
+
+
+def stop() -> None:
+    run(sys.executable, "scripts/ray", "stop")
+    for path, web in (("/health", False), ("/", True)):
+        for _ in range(20):
+            try:
+                ask(path, web=web, timeout=1)
+            except urllib.error.HTTPError:
+                pass
+            except (OSError, ValueError) as exc:
+                if not isinstance(exc, TimeoutError):
+                    break
+            time.sleep(0.5)
+        else:
+            raise Failed("Ray is still running, though not from here. Quit it, then try again.")
+
+
+def install() -> None:
+    voice = ["--group", "voice"] if settings().get("RAY_STT_BACKEND") == "local" else []
+    run("uv", "sync", "--frozen", "--inexact", *voice, cwd=ROOT / "backend")
+    run("pnpm", "install", "--frozen-lockfile", cwd=ROOT / "frontend")
+
+
+def start() -> None:
+    run(sys.executable, "scripts/ray", "start", "--no-browser", timeout=300)
+
+
+# -- the operations -----------------------------------------------------------
+
+
+def current() -> dict[str, str]:
+    branch = run("git", "branch", "--show-current")
+    return {"revision": run("git", "rev-parse", "HEAD"), "branch": branch, "schema": schema()}
+
+
+def switch(to: dict[str, str]) -> None:
+    """Back to a branch only while it still is where it was. A branch is never moved."""
+    branch = to.get("branch")
+    if branch and run("git", "rev-parse", branch) == to["revision"]:
+        run("git", "switch", "--quiet", branch)
+    else:
+        run("git", "switch", "--quiet", "--detach", to["revision"])
+
+
+def activate(wanted: str, job: str) -> None:
+    revision = run("git", "rev-parse", "--verify", f"{wanted}^{{commit}}")
+    if run("git", "status", "--porcelain"):
+        raise Failed("This folder has changes that are not committed, so it was left alone.")
+    before = current()
+    if revision == before["revision"]:
+        raise Failed("That version is already active.")
+    home = Path(settings().get("RAY_DATA_DIR") or Path.home() / ".local/share/ray").expanduser()
+    folder = home / "releases" / f"{datetime.now():%Y%m%d-%H%M%S}"
+    say("Backing up the database and settings")
+    dump = back_up(folder)
+    rows = counts()
+    shutil.copy2(HERE, ROOT / ".ray" / "recover")
+    write_state(
+        phase="activating", previous=before, candidate=revision, backup=str(dump), rows=rows,
+        job=job, reason="",
+    )
+    try:
+        say("Letting running work save its place")
+        drain()
+        stop()
+        say(f"Switching to {revision[:10]}")
+        switch({"revision": revision})
+        install()
+        say("Starting it")
+        start()
+        say("Checking it with your existing data")
+        healthy(rows)
+    except (Failed, KeyboardInterrupt) as exc:
+        reason = str(exc) or "it was interrupted"
+        say(f"That did not work. {reason}")
+        go_back(reason)
+        raise Failed("Ray is back on the version before. Nothing was lost.") from exc
+    write_state(phase="active", good=revision)
+    say(f"Ray now runs {revision[:10]}. To undo it: ./scripts/ray-release rollback")
+
+
+def go_back(reason: str) -> None:
+    state = read_state()
+    previous, dump = state.get("previous"), Path(str(state.get("backup", "")))
+    if not isinstance(previous, dict):
+        raise Failed("There is no earlier version on record to return to.")
+    say(f"Returning to {previous['revision'][:10]}")
+    write_state(phase="returning", reason=reason)
+    drain()
+    stop()
+    rows = counts()
+    if schema() != previous["schema"]:
+        # What the newer version stored goes with its tables, so it is kept first.
+        # Without that copy nothing is undone, because it could not be brought back.
+        back_up(dump.parent / f"before-return-{datetime.now():%H%M%S}")
+        try:
+            run("uv", "run", "--no-sync", "alembic", "downgrade", previous["schema"],
+                cwd=ROOT / "backend")
+        except Failed:
+            say("Its database change could not be undone step by step. Restoring the backup")
+            restore(dump)
+            rows = dict(state.get("rows") or {})
+    switch(previous)
+    install()
+    start()
+    healthy(rows)
+    write_state(phase="returned", good=previous["revision"], reason=reason)
+    say("Ray is healthy on the version before")
+
+
+def rollback() -> None:
+    state = read_state()
+    if state.get("phase") not in ("active", "activating", "returning"):
+        raise Failed("There is nothing to undo: no switch is on record.")
+    go_back("You asked for the version before.")
+
+
+def status() -> None:
+    state = read_state()
+    now = current()
+    print(f"Running from  {now['revision'][:10]} ({now['branch'] or 'no branch'})")
+    print(f"Last switch   {state.get('phase', 'none')} {state.get('at', '')}".rstrip())
+    if state.get("good"):
+        print(f"Known good    {str(state['good'])[:10]}")
+    if state.get("reason"):
+        print(f"Reason        {state['reason']}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Switch Ray to another version, and back")
+    sub = parser.add_subparsers(dest="command", required=True)
+    switching = sub.add_parser("activate", help="switch to a tested commit")
+    switching.add_argument("revision")
+    switching.add_argument("--job", default="", help=argparse.SUPPRESS)
+    sub.add_parser("rollback", help="return to the version before")
+    sub.add_parser("status", help="show what is active")
+    args = parser.parse_args()
+    try:
+        if args.command == "status":
+            status()
+            return 0
+        with only_one():
+            if args.command == "activate":
+                activate(args.revision, args.job)
+            else:
+                rollback()
+    except Failed as exc:
+        print(f"\n{exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

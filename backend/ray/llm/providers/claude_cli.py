@@ -1,16 +1,21 @@
 """Claude Code print-mode stream-json adapter."""
 
+import hashlib
 import re
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import MappingProxyType
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from ray.llm.base import CompletionRequest, LimitWindow, Usage
+from ray.llm.base import CompletionRequest, LimitWindow, ModelInfo, Usage
 from ray.llm.prompted_tools import instructions
 from ray.llm.providers.cli import CLIProvider, number
 
 _WINDOWS = {"five_hour": "Five-hour session", "seven_day": "Week"}
+# The CLI resolves these to the latest model of each family, and offers no list.
+_FAMILIES = ("opus", "sonnet", "haiku", "fable")
+_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 _USAGE_LINE = re.compile(
     r"^Current (?P<which>session|week \(all models\)): (?P<used>\d+)% used"
     r".*?resets (?P<when>.+?)(?: \((?P<zone>[^)]+)\))?$",
@@ -29,6 +34,8 @@ class ClaudeCLIProvider(CLIProvider):
         binary: str = "claude",
         model: str = "",
         quick_model: str = "",
+        name: str = "claude_cli",
+        config_dir: Path | None = None,
         timeout_seconds: float = 120,
         thorough_timeout: float = 600,
     ) -> None:
@@ -39,8 +46,15 @@ class ClaudeCLIProvider(CLIProvider):
             thorough_timeout=thorough_timeout,
         )
         self.quick_model = quick_model
+        self.name = name
+        if config_dir is not None:
+            # Claude Code keeps a separate sign-in, in the keychain too, for each folder.
+            self.environment = MappingProxyType({"CLAUDE_CONFIG_DIR": str(config_dir)})
+            self.login_command = f"CLAUDE_CONFIG_DIR={config_dir} claude auth login"
 
     def chosen_model(self, request: CompletionRequest) -> str:
+        if request.model:
+            return request.model
         return (self.quick_model if request.effort == "quick" else "") or self.model
 
     def prepare(self, scratch: Path, request: CompletionRequest) -> list[str]:
@@ -80,6 +94,8 @@ class ClaudeCLIProvider(CLIProvider):
         model = self.chosen_model(request)
         if model:
             args += ["--model", model]
+        if request.reasoning:
+            args += ["--effort", request.reasoning]
         return args
 
     def prompt(self, request: CompletionRequest) -> str:
@@ -137,6 +153,17 @@ class ClaudeCLIProvider(CLIProvider):
                 )
             )
         return tuple(found)
+
+    async def list_models(self) -> list[ModelInfo]:
+        return [ModelInfo(id=name, label=name.title(), efforts=_EFFORTS) for name in _FAMILIES]
+
+    async def account(self) -> tuple[bool, str]:
+        """Whether it is signed in, and an opaque id that differs between accounts."""
+        status = await self.report("auth", "status", "--json")
+        if not isinstance(status, dict) or not status.get("loggedIn"):
+            return False, ""
+        identity = f"{status.get('email')}/{status.get('orgId')}"
+        return True, hashlib.sha256(identity.encode()).hexdigest()[:16]
 
     async def read_limits(self) -> list[LimitWindow]:
         """``/usage`` is answered by the CLI itself, so this costs no tokens."""

@@ -1,9 +1,12 @@
 """Grok Build headless adapter."""
 
+import asyncio
 import re
+import shutil
+from datetime import datetime
 from types import MappingProxyType
 
-from ray.llm.base import CompletionRequest, Usage
+from ray.llm.base import CompletionRequest, LimitWindow, ModelInfo, Usage
 from ray.llm.providers.cli import CLIProvider, number
 
 
@@ -40,10 +43,11 @@ class GrokCLIProvider(CLIProvider):
             "--max-turns",
             "4" if request.effort == "quick" else "16",
         ]
-        if request.effort == "quick":
-            args += ["--reasoning-effort", "low"]
-        if self.model:
-            args += ["--model", self.model]
+        reasoning = request.reasoning or ("low" if request.effort == "quick" else "")
+        if reasoning:
+            args += ["--reasoning-effort", reasoning]
+        if model := self.chosen_model(request):
+            args += ["--model", model]
         return args
 
     def text(self, event: dict[str, object], emitted: bool) -> str:
@@ -73,3 +77,41 @@ class GrokCLIProvider(CLIProvider):
             output_tokens=number(usage, "output_tokens"),
             model=next(iter(models), "") if isinstance(models, dict) else "",
         )
+
+    async def list_models(self) -> list[ModelInfo]:
+        binary = await asyncio.to_thread(self.executable)
+        text = await self.listing(binary, "models") if binary else ""
+        return [
+            ModelInfo(id=name, efforts=("low", "medium", "high"), default=bool(default))
+            for name, default in re.findall(r"^\s*[*-]\s+(grok-\S+)( \(default\))?", text, re.M)
+        ]
+
+    async def read_limits(self) -> list[LimitWindow]:
+        """Grok shows its allowance only inside its own terminal. ``quota-axi`` reads it from
+        the same signed-in account, without a model call. Without it, the figure is unknown."""
+        binary = await asyncio.to_thread(shutil.which, "quota-axi")
+        return parse_quota(await self.ask(binary, "--provider", "grok", "--json")) if binary else []
+
+
+def parse_quota(report: object) -> list[LimitWindow]:
+    providers = report.get("providers") if isinstance(report, dict) else None
+    windows: list[LimitWindow] = []
+    for provider in providers if isinstance(providers, list) else []:
+        state = provider.get("state")
+        fresh = isinstance(state, dict) and state.get("status") == "fresh"
+        if provider.get("provider") != "grok" or not fresh or state.get("stale"):
+            continue
+        for window in provider.get("windows") or []:
+            left = window.get("percentRemaining")
+            if window.get("kind") != "weekly" or not isinstance(left, int | float):
+                continue
+            resets = window.get("resetsAt")
+            windows.append(
+                LimitWindow(
+                    key="weekly",
+                    label="Week",
+                    used_percent=round(100 - float(left), 1),
+                    resets_at=datetime.fromisoformat(resets) if resets else None,
+                )
+            )
+    return windows

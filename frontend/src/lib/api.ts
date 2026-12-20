@@ -53,6 +53,7 @@ export type Health = Schemas["HealthResponse"];
 export type ConversationSummary = Schemas["ConversationSummary"];
 export type Conversation = Schemas["ConversationRead"];
 export type Workflow = Schemas["WorkflowRead"];
+export type Job = Schemas["JobRead"];
 export type WorkflowRun = Schemas["WorkflowRunRead"];
 export type TaskStatus = Task["status"];
 export type TaskPriority = Task["priority"];
@@ -69,13 +70,12 @@ export const getDashboard = () => request<DashboardSummary>("/dashboard");
  *
  * Never throws, for the same reason as `getHealth`.
  */
-export async function getRecentConversation(): Promise<RestoredConversation | null> {
+export async function getRecentConversation(wanted?: string): Promise<RestoredConversation | null> {
   try {
-    const history = await request<ConversationSummary[]>("/chat/history");
-    const latest = history[0];
-    if (latest === undefined) return null;
+    const id = wanted ?? (await request<ConversationSummary[]>("/chat/history"))[0]?.id;
+    if (id === undefined) return null;
 
-    const conversation = await request<Conversation>(`/chat/${latest.id}`);
+    const conversation = await request<Conversation>(`/chat/${encodeURIComponent(id)}`);
     return {
       conversationId: conversation.id,
       messages: conversation.messages.map(toChatMessage),
@@ -131,6 +131,7 @@ export async function getHealth(): Promise<Health | null> {
 }
 
 export const getWorkflows = () => request<Workflow[]>("/workflows");
+export const getJobs = () => request<Job[]>("/jobs");
 
 export async function createWorkflow(
   data: Schemas["WorkflowCreate"],

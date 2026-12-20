@@ -131,9 +131,17 @@ class VaultIndex:
     def __len__(self) -> int:
         return len(self._notes)
 
-    def search(self, query: str, *, limit: int = 5) -> list[Excerpt]:
+    def search(self, query: str, *, limit: int = 5, folders: Sequence[str] = ()) -> list[Excerpt]:
+        """``folders`` narrows it to some folders or notes, for work in one workspace."""
         wanted = list(dict.fromkeys(terms(query)))
-        sections = [section for note in self._notes.values() for section in note.sections]
+        inside = tuple(folder.strip("/").lower() for folder in folders if folder.strip("/"))
+        sections = [
+            section
+            for path, note in self._notes.items()
+            if not inside
+            or any(path.lower() == name or path.lower().startswith(f"{name}/") for name in inside)
+            for section in note.sections
+        ]
         if not wanted or not sections:
             return []
         average = sum(section.length for section in sections) / len(sections) or 1.0

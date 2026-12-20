@@ -34,8 +34,8 @@ class DevinCLIProvider(CLIProvider):
 
     def arguments(self, request: CompletionRequest) -> list[str]:
         args = ["-p", "--respect-workspace-trust", "false", "--permission-mode", "normal"]
-        if self.model:
-            args += ["--model", self.model]
+        if model := self.chosen_model(request):
+            args += ["--model", model]
         return args
 
     def text(self, event: dict[str, object], emitted: bool) -> str:

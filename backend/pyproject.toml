@@ -58,6 +58,8 @@ ignore = ["B008"]
 "alembic/versions/*" = ["E501"]
 # The test database must be pinned before anything imports ray.
 "tests/conftest.py" = ["E402"]
+# A program written out as text, with the braces doubled.
+"tests/fake_codex.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"

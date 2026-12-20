@@ -61,10 +61,16 @@ class CompletionRequest:
     effort: Literal["quick", "thorough"] = "quick"
     """Conversation is quick. Delegated work is thorough: each adapter may then use
     its stronger model, which costs more of the plan's allowance."""
+    model: str = ""
+    """One of the provider's own model ids. Empty leaves the choice to its settings."""
+    reasoning: str = ""
+    """How hard to think, in the provider's own terms. Empty follows ``effort``."""
     workspace: Path | None = None
     """A directory the provider's own agent may work in. None keeps it in an empty one."""
     can_edit: bool = False
     """Whether it may change files there. Only ever set after the user approved it."""
+    timeout_seconds: float | None = None
+    """For work that takes longer than an answer."""
 
 
 @dataclass(frozen=True)
@@ -132,8 +138,12 @@ class ProviderUnavailableError(LLMError):
     is_retryable = True
 
 
+class NotSetUpError(ProviderUnavailableError):
+    """Not installed, not signed in, or no key. It cannot answer until that changes."""
+
+
 class RateLimitedError(LLMError):
-    """A free tier said no. Trying the fallback is exactly the right response."""
+    """The plan's allowance is spent, or a free tier said no."""
 
     is_retryable = True
 
@@ -142,6 +152,16 @@ class ProviderRequestError(LLMError):
     """The request itself was rejected. Retrying elsewhere would fail the same way."""
 
     is_retryable = False
+
+
+@dataclass(frozen=True)
+class ModelInfo:
+    """A model the signed-in account can really use, as its own CLI lists it."""
+
+    id: str
+    label: str = ""
+    efforts: tuple[str, ...] = ()
+    default: bool = False
 
 
 @dataclass(frozen=True)
@@ -180,6 +200,10 @@ class LLMProvider(ABC):
         Empty when the provider has no supported way to report one, which is the
         normal case. An empty answer must be shown as unknown, not as zero.
         """
+        return []
+
+    async def list_models(self) -> list[ModelInfo]:
+        """What this account can choose from. Empty when the provider will not say."""
         return []
 
     def cooldown_detail(self) -> str:

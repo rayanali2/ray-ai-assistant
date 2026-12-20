@@ -397,6 +397,79 @@
         }
       }
     },
+    "/planner/extract": {
+      "post": {
+        "tags": [
+          "planner"
+        ],
+        "summary": "Extract",
+        "operationId": "extract_planner_extract_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtractRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Proposals"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/planner/hear": {
+      "post": {
+        "tags": [
+          "planner"
+        ],
+        "summary": "Hear",
+        "description": "Speech to text on this computer. The recording is not kept.",
+        "operationId": "hear_planner_hear_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Heard"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/tasks": {
       "get": {
         "tags": [
@@ -2825,6 +2898,391 @@
           }
         }
       }
+    },
+    "/companion": {
+      "get": {
+        "tags": [
+          "work"
+        ],
+        "summary": "Companion",
+        "operationId": "companion_companion_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanionRead"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/jobs": {
+      "get": {
+        "tags": [
+          "work"
+        ],
+        "summary": "List Jobs",
+        "operationId": "list_jobs_jobs_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JobRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Jobs Jobs Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/jobs/{job_id}": {
+      "get": {
+        "tags": [
+          "work"
+        ],
+        "summary": "Get Job",
+        "operationId": "get_job_jobs__job_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}/{action}": {
+      "post": {
+        "tags": [
+          "work"
+        ],
+        "summary": "Act On Job",
+        "description": "Pause, go on with, or cancel. Work already done stays on its branch.",
+        "operationId": "act_on_job_jobs__job_id___action__post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "pause",
+                "resume",
+                "cancel"
+              ],
+              "type": "string",
+              "title": "Action"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/workspaces": {
+      "get": {
+        "tags": [
+          "work"
+        ],
+        "summary": "List Workspaces",
+        "operationId": "list_workspaces_workspaces_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkspaceRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Workspaces Workspaces Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "work"
+        ],
+        "summary": "Write Workspace",
+        "description": "Make a workspace, or replace the one with the same name.",
+        "operationId": "write_workspace_workspaces_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/workspaces/{workspace_id}": {
+      "delete": {
+        "tags": [
+          "work"
+        ],
+        "summary": "Archive Workspace",
+        "description": "Hide it. Its conversations and jobs stay.",
+        "operationId": "archive_workspace_workspaces__workspace_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/system/drain": {
+      "post": {
+        "tags": [
+          "work"
+        ],
+        "summary": "Drain",
+        "description": "Suspend running work before a restart. Called by ``scripts/ray-release``.",
+        "operationId": "drain_system_drain_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "type": "object",
+                  "title": "Response Drain System Drain Post"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/policy": {
+      "get": {
+        "tags": [
+          "work"
+        ],
+        "summary": "Read Policy",
+        "operationId": "read_policy_policy_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Policy"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "work"
+        ],
+        "summary": "Write Policy",
+        "operationId": "write_policy_policy_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Policy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Policy"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -3144,6 +3602,18 @@
             ],
             "title": "Project Id"
           },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          },
           "provider": {
             "anyOf": [
               {
@@ -3163,6 +3633,215 @@
         ],
         "title": "ChatRequest",
         "description": "One turn. Modality is part of the request because a spoken answer is a\ndifferent answer, not a different renderer (ADR-0009)."
+      },
+      "CompanionAccount": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "connected",
+              "failing",
+              "untested",
+              "not_set_up"
+            ],
+            "title": "State"
+          },
+          "short": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LimitRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "week": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LimitRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "state"
+        ],
+        "title": "CompanionAccount",
+        "description": "One account's allowance, as small as it can honestly be said."
+      },
+      "CompanionApproval": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "tool": {
+            "type": "string",
+            "title": "Tool"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "consequence": {
+            "type": "string",
+            "title": "Consequence"
+          },
+          "decide_here": {
+            "type": "boolean",
+            "title": "Decide Here"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "tool",
+          "summary",
+          "consequence",
+          "decide_here",
+          "created_at"
+        ],
+        "title": "CompanionApproval"
+      },
+      "CompanionJob": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "paused",
+              "interrupted",
+              "needs_you",
+              "done",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State"
+          },
+          "activity": {
+            "type": "string",
+            "title": "Activity"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "actions": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "pause",
+                "resume",
+                "cancel"
+              ]
+            },
+            "type": "array",
+            "title": "Actions"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "provider",
+          "state",
+          "activity",
+          "updated_at",
+          "actions"
+        ],
+        "title": "CompanionJob"
+      },
+      "CompanionRead": {
+        "properties": {
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/CompanionAccount"
+            },
+            "type": "array",
+            "title": "Accounts"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/CompanionJob"
+            },
+            "type": "array",
+            "title": "Jobs"
+          },
+          "approvals": {
+            "items": {
+              "$ref": "#/components/schemas/CompanionApproval"
+            },
+            "type": "array",
+            "title": "Approvals"
+          },
+          "workspace": {
+            "type": "string",
+            "title": "Workspace",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "generated_at",
+          "accounts",
+          "jobs",
+          "approvals"
+        ],
+        "title": "CompanionRead",
+        "description": "Everything the desktop companion shows. Message contents are never in it."
       },
       "ConversationRead": {
         "properties": {
@@ -3432,6 +4111,28 @@
         "title": "ExportSnapshot",
         "description": "A complete, user-owned data export (docs/12, docs/13)."
       },
+      "ExtractRequest": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 12000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "timezone": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Timezone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "timezone"
+        ],
+        "title": "ExtractRequest"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -3483,6 +4184,19 @@
           "voice"
         ],
         "title": "HealthResponse"
+      },
+      "Heard": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "Heard"
       },
       "IntegrationCheck": {
         "properties": {
@@ -3700,6 +4414,206 @@
           "failed"
         ],
         "title": "InvocationStatus"
+      },
+      "JobRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "project",
+              "repair",
+              "plan",
+              "firstmate",
+              "codevisor",
+              "night"
+            ],
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "request": {
+            "type": "string",
+            "title": "Request"
+          },
+          "contract": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Contract"
+          },
+          "route": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Route"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "paused",
+              "interrupted",
+              "needs_you",
+              "done",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State"
+          },
+          "activity": {
+            "type": "string",
+            "title": "Activity"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts"
+          },
+          "external_system": {
+            "type": "string",
+            "title": "External System"
+          },
+          "external_id": {
+            "type": "string",
+            "title": "External Id"
+          },
+          "directory": {
+            "type": "string",
+            "title": "Directory"
+          },
+          "branch": {
+            "type": "string",
+            "title": "Branch"
+          },
+          "result": {
+            "type": "string",
+            "title": "Result"
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Evidence"
+          },
+          "error": {
+            "type": "string",
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "actions": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "pause",
+                "resume",
+                "cancel"
+              ]
+            },
+            "type": "array",
+            "title": "Actions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "parent_id",
+          "conversation_id",
+          "workspace_id",
+          "kind",
+          "title",
+          "request",
+          "contract",
+          "route",
+          "state",
+          "activity",
+          "attempts",
+          "external_system",
+          "external_id",
+          "directory",
+          "branch",
+          "result",
+          "evidence",
+          "error",
+          "created_at",
+          "updated_at",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "JobRead",
+        "description": "One piece of delegated work. ``request`` is the person's own words."
       },
       "LimitRead": {
         "properties": {
@@ -4149,6 +5063,84 @@
         ],
         "title": "Modality"
       },
+      "NightPolicy": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "paused": {
+            "type": "boolean",
+            "title": "Paused",
+            "default": false
+          },
+          "lead_hours": {
+            "type": "number",
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Lead Hours",
+            "default": 6
+          },
+          "stop_minutes": {
+            "type": "integer",
+            "maximum": 60.0,
+            "minimum": 1.0,
+            "title": "Stop Minutes",
+            "default": 10
+          },
+          "idle_minutes": {
+            "type": "integer",
+            "maximum": 720.0,
+            "minimum": 5.0,
+            "title": "Idle Minutes",
+            "default": 45
+          },
+          "fresh_minutes": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Fresh Minutes",
+            "default": 20
+          },
+          "max_minutes": {
+            "type": "integer",
+            "maximum": 360.0,
+            "minimum": 5.0,
+            "title": "Max Minutes",
+            "default": 90
+          },
+          "quiet_from": {
+            "type": "string",
+            "format": "time",
+            "title": "Quiet From",
+            "default": "22:00:00"
+          },
+          "quiet_until": {
+            "type": "string",
+            "format": "time",
+            "title": "Quiet Until",
+            "default": "08:00:00"
+          },
+          "providers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Providers"
+          },
+          "release": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Release"
+          }
+        },
+        "type": "object",
+        "title": "NightPolicy",
+        "description": "When unused allowance that is about to expire may go to approved work."
+      },
       "PermissionMode": {
         "type": "string",
         "enum": [
@@ -4157,6 +5149,58 @@
           "never"
         ],
         "title": "PermissionMode"
+      },
+      "Policy": {
+        "properties": {
+          "routes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Route"
+            },
+            "propertyNames": {
+              "enum": [
+                "chat",
+                "plan",
+                "design",
+                "code",
+                "repair",
+                "coordinate",
+                "research"
+              ]
+            },
+            "type": "object",
+            "title": "Routes"
+          },
+          "reserves": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Reserves"
+          },
+          "short_reserve": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": 0.0,
+            "title": "Short Reserve",
+            "default": 10
+          },
+          "alternates": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Alternates"
+          },
+          "night": {
+            "$ref": "#/components/schemas/NightPolicy"
+          }
+        },
+        "type": "object",
+        "title": "Policy",
+        "description": "What the person decided about routing and allowances. Only they change it."
       },
       "ProjectCreate": {
         "properties": {
@@ -4361,6 +5405,77 @@
         "type": "object",
         "title": "ProjectUpdate"
       },
+      "Proposal": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "task",
+              "event"
+            ],
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "when": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "When",
+            "default": ""
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "title"
+        ],
+        "title": "Proposal"
+      },
+      "Proposals": {
+        "properties": {
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/Proposal"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Proposals"
+          }
+        },
+        "type": "object",
+        "required": [
+          "proposals"
+        ],
+        "title": "Proposals"
+      },
       "ProviderRead": {
         "properties": {
           "name": {
@@ -4494,6 +5609,37 @@
         ],
         "title": "ProviderStatus",
         "description": "One link in the provider chain, and why it is or is not usable."
+      },
+      "Route": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Model",
+            "default": ""
+          },
+          "effort": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "title": "Effort",
+            "default": "medium"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider"
+        ],
+        "title": "Route",
+        "description": "Who does a kind of work by default. Empty means the provider's own default."
       },
       "TaskCreate": {
         "properties": {
@@ -4840,6 +5986,11 @@
             },
             "type": "object",
             "title": "Names"
+          },
+          "can_always_allow": {
+            "type": "boolean",
+            "title": "Can Always Allow",
+            "default": false
           }
         },
         "type": "object",
@@ -5510,6 +6661,131 @@
         },
         "type": "object",
         "title": "WorkflowUpdate"
+      },
+      "WorkspaceRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases"
+          },
+          "project": {
+            "type": "string",
+            "title": "Project"
+          },
+          "note_folders": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Note Folders"
+          },
+          "guidance": {
+            "type": "string",
+            "title": "Guidance"
+          },
+          "preferences": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Preferences"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "kind",
+          "aliases",
+          "project",
+          "note_folders",
+          "guidance",
+          "preferences"
+        ],
+        "title": "WorkspaceRead"
+      },
+      "WorkspaceWrite": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "project",
+              "school",
+              "career",
+              "research",
+              "planning",
+              "ray"
+            ],
+            "title": "Kind",
+            "default": "project"
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Aliases"
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Project",
+            "default": ""
+          },
+          "note_folders": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Note Folders"
+          },
+          "guidance": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Guidance",
+            "default": ""
+          },
+          "preferences": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Preferences"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "WorkspaceWrite"
       }
     },
     "securitySchemes": {

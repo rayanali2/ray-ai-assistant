@@ -3,9 +3,16 @@ import { describeOutcome, describeRequest } from "./approvals";
 
 describe("approval wording", () => {
   it("says who would change which project, and the task", () => {
-    expect(describeRequest("providers.change_project", { project: "Demo", task: "Fix it", provider: "codex_cli" })).toEqual({
+    expect(describeRequest("providers.change_project", { project: "Demo", task: "Fix it", provider: "codex_cli", route: { model: "gpt-x", effort: "high", reason: "You asked for ChatGPT." } })).toEqual({
       title: "Let ChatGPT change Demo on a new branch?",
-      details: [["Task", "Fix it"]],
+      details: [["Task", "Fix it"], ["By", "ChatGPT (gpt-x, high effort). You asked for ChatGPT."]],
+    });
+    expect(describeRequest("ray.repair", { provider: "claude_waterloo_cli", task: "x" }).title).toBe("Let Claude (Waterloo) work on Ray in a separate copy?");
+  });
+  it("shows each task of a plan on its own line", () => {
+    expect(describeRequest("plans.start", { plan: "id", title: "Launch", tasks: ["Write it", "Test it"] })).toEqual({
+      title: "Start “Launch”?",
+      details: [["Title", "Launch"], ["Tasks", "Write it\nTest it"]],
     });
   });
   it("hides no value of any other tool", () => {
@@ -26,15 +33,38 @@ describe("approval wording", () => {
   });
 });
 
-describe("approval outcome", () => {
-  it("says where a change is, and that it is not merged", () => {
-    const text = describeOutcome({ invocation: { result: { answer: "Done it.", branch: "ray/x", folder: "/tmp/x" } } });
-    expect(text).toContain("Done it.");
-    expect(text).toContain("`ray/x`");
-    expect(text).toContain("Nothing is committed or merged");
+describe("approval wording for mail, other apps, pages and Instinct", () => {
+  it("shows the recipient in the title, and the subject and the whole body", () => {
+    expect(describeRequest("email.draft", { to: "a@b.ca", subject: "Hello", body: "Line one\nLine two", thread: "" })).toEqual({
+      title: "Save a draft to a@b.ca in Gmail? It will not be sent.",
+      details: [["Subject", "Hello"], ["Body", "Line one\nLine two"]],
+    });
   });
-  it("admits when nothing changed", () => {
-    expect(describeOutcome({ invocation: { result: { answer: "No need." } } })).toContain("No files were changed");
+  it("names the app, the action and the text", () => {
+    const typed = describeRequest("mac.act", { app: "Notes", action: "type", target: "T4", text: "Buy milk" });
+    expect(typed.title).toBe("Type in Notes?");
+    expect(typed.details).toEqual([["App", "Notes"], ["Action", "type"], ["Target", "T4"], ["Text", "Buy milk"]]);
+    expect(describeRequest("mac.act", { app: "Notes", action: "open", target: "", text: "" }).title).toBe("Open Notes?");
+    expect(describeRequest("mac.look", { app: "Mail" }).title).toBe("Read the window of Mail?");
+  });
+  it("names the element on the page", () => {
+    expect(describeRequest("browser.act", { action: "fill", target: "3_1", label: "textbox “Name”", text: "Sam" }).title).toBe("Fill “textbox “Name”” on the open page?");
+  });
+  it("says that a message to Instinct is only opened", () => {
+    const { title, details } = describeRequest("instinct.handoff", { company: "Acme", role: "Intern", link: "https://acme.example/1", notes: "", message: "Please look" });
+    expect(title).toBe("Open a message to Instinct about Intern at Acme? You send it.");
+    expect(details.map(([name]) => name)).toContain("Message");
+  });
+});
+
+describe("approval outcome", () => {
+  it("uses what the tool says plainly, so a prepared message is not called done", () => {
+    expect(describeOutcome({ message: "That's done.", invocation: { result: { say: "Opened. NOT sent: press send." } } })).toBe("Opened. NOT sent: press send.");
+  });
+  it("says that background work has only started", () => {
+    const text = describeOutcome({ message: "That's done.", invocation: { result: { job: "1", title: "Fix it", state: "running" } } });
+    expect(text).toContain("Started “Fix it”");
+    expect(text).not.toContain("done");
   });
   it("uses the server's message for every other tool", () => {
     expect(describeOutcome({ message: "Task created ran successfully.", invocation: { result: {} } })).toBe("Task created ran successfully.");

@@ -115,7 +115,8 @@ stored credentials, and does not get around its limits.
   in the sentence still wins.
 
 An account you named is never replaced. If it fails, Ray says so. If you named nobody and
-the first account fails, the next one answers and the screen shows both.
+the allowance is spent or the sign-in is missing, only the stand-in you chose under
+**Settings → Who does what** (or in `.env`) takes over, and the screen shows both.
 
 ### Working on your code
 
@@ -124,6 +125,27 @@ Codex fix the failing test in my-project". Ray shows the project and the exact t
 waits for you. Claude or ChatGPT then works in a separate copy of your last commit, and
 its changes are left on a new `ray/…` branch for you to read. Ray never merges. Reading a
 project needs no approval.
+
+### Plans, background work and repairs
+
+* "Here is everything on my mind…" becomes one saved plan. Nothing starts until you approve.
+* Long work runs in the background and survives a restart. Ask "what is running?", or open
+  Workflows. Each job ends on its own branch with its checks listed.
+* "Fix your own …" makes Ray draft a repair of itself. Once the checks pass you can ask it to
+  activate the repair. To go back, ask Ray, or run `python3 .ray/recover rollback` in Ray's
+  folder if it will not open.
+* The **Planner** is in the "…" menu.
+
+| To use | Set in `.env` |
+|---|---|
+| A second Claude account | Sign in with `CLAUDE_CONFIG_DIR=<folder> claude auth login`, then `RAY_CLAUDE_PROFILES=<name>=<folder>` |
+| FirstMate | `RAY_FIRSTMATE_DIR=<its folder>`, and `RAY_FIRSTMATE_HOME` for a home of its own |
+| Codevisor | Nothing. Ray finds the installed app |
+| Gmail | Nothing. Connect Gmail in ChatGPT and sign in to Codex with that account |
+| Instinct | `RAY_INSTINCT_CONTACT=<number>`. Ray opens the message and you send it |
+
+Codex and Claude each ask once whether you trust a new project. Ray does not answer for you:
+open the program in that project once and decide.
 
 ### Your notes
 
@@ -144,9 +166,9 @@ separate routing call, and skips an account whose allowance is used up.
 
 ### Choosing the order
 
-`RAY_LLM_PROVIDER` answers first, then `RAY_LLM_FALLBACK_PROVIDER`, then every other
-signed-in account. Set `RAY_ORCHESTRATION=fixed` to use only the first two. With nothing
-connected, Ray says it cannot answer. It does not make up replies.
+`RAY_LLM_PROVIDER` answers, unless **Settings → Who does what** gives that kind of work to
+someone else. The stand-in you chose there comes next, or `RAY_LLM_FALLBACK_PROVIDER` if you
+chose none. With nothing connected, Ray says it cannot answer. It does not make up replies.
 
 ## Quickstart
 

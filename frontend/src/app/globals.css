@@ -185,7 +185,7 @@ code { font-size: .92em; color: var(--ion); }
 .approvals dl { margin: 6px 0 14px; font-size: 15px; line-height: 1.5; color: var(--ash); }
 .approvals dt { display: inline; }
 .approvals dt::after { content: ": "; }
-.approvals dd { display: inline; color: var(--bone); overflow-wrap: anywhere; }
+.approvals dd { display: inline; color: var(--bone); overflow-wrap: anywhere; white-space: pre-line; }
 .approval-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
 .approvals li + li { margin-top: 22px; }
 

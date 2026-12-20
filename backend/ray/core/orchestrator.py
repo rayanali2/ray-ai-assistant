@@ -29,7 +29,7 @@ from ray.agents.planning import PlanningAgent
 from ray.agents.research import ResearchAgent
 from ray.agents.router import ExecutiveRouter, RoutingDecision
 from ray.config import Settings, get_settings
-from ray.core import addressing
+from ray.core import addressing, routing
 from ray.core.contracts import RayRequest, TraceEvent, TraceStage
 from ray.core.events import (
     ApprovalEvent,
@@ -56,12 +56,15 @@ from ray.llm.registry import (
 from ray.memory.extraction import MemoryExtractor
 from ray.memory.retrieval import Retriever, get_retriever
 from ray.memory.writer import MemoryWriter
+from ray.schemas import WorkspaceRead
 from ray.services import (
     activity_service,
     agent_service,
     conversation_service,
     knowledge_service,
+    policy_service,
     provider_service,
+    space_service,
 )
 from ray.tools.manager import AgentToolbox, ToolContext, ToolManager, get_manager
 
@@ -87,15 +90,9 @@ def _provider_event(activity: Activity) -> ProviderEvent:
     )
 
 
-def _who_was_asked(request: RayRequest) -> tuple[ProviderEntry, ...]:
-    """A name in the sentence wins: a choice in the interface stays on between requests,
-    and this one was made just now."""
+def _address(request: RayRequest) -> addressing.Address:
     spoken = request.input_modality is Modality.VOICE
-    named = addressing.asked_for(addressing.heard(request.message) if spoken else request.message)
-    if named or not request.provider:
-        return named
-    entry = BY_NAME.get(request.provider)
-    return (entry,) if entry else ()
+    return addressing.read(addressing.heard(request.message) if spoken else request.message)
 
 
 def _withheld(asked: tuple[ProviderEntry, ...]) -> tuple[str, ...]:
@@ -243,31 +240,56 @@ class Orchestrator:
             categories=sorted({m.category for m in memories}),
         )
 
-        notes = await knowledge_service.relevant(
-            session, request.user_id, request.message, self._settings
+        space = await self._workspace(session, request, conversation.id)
+        address = _address(request)
+        intent = routing.intent_of(request.message)
+        decision = routing.decide(
+            intent=intent,
+            policy=await policy_service.read(session, request.user_id),
+            address=address,
+            selected=request.provider or "",
+            workspace=space,
+            fallback=self._settings.llm_provider,
         )
+        # Someone named in the sentence wins over the choice in the interface, which stays
+        # on between requests.
+        asked = tuple(named.entry for named in address.named)
+        if not asked and decision.pinned:
+            asked = (BY_NAME[decision.provider],)
+
+        notes = await knowledge_service.relevant(
+            session,
+            request.user_id,
+            request.message,
+            self._settings,
+            folders=space.note_folders if space else (),
+            deep=intent in ("plan", "design") or (space is not None and bool(space.note_folders)),
+        )
+        decision.context = list(notes.sources)
         if notes.sources:
             # Named, never quoted: the trace says which notes left the vault.
             yield record("notes", sources=list(notes.sources), characters=len(notes.text))
 
-        asked = _who_was_asked(request)
         agents_enabled = {
             a.name for a in await agent_service.list_agents(session, request.user_id) if a.enabled
         }
         if asked:
-            routing = RoutingDecision(
-                agents=(),
-                mode="explicit",
-                reason=f"Asked for {' and '.join(entry.label for entry in asked)}.",
-            )
+            specialists = RoutingDecision(agents=(), mode="explicit", reason=decision.reason)
         else:
-            routing = await self._router.decide(request.message, enabled=agents_enabled)
+            specialists = await self._router.decide(request.message, enabled=agents_enabled)
+        try:
+            known = await provider_service.limits_of(session, decision.provider)
+            decision = await routing.settle(decision, known, self._providers)
+        except LLMError as exc:
+            yield ErrorEvent(message=f"{label_for(exc.provider)} {exc}.", retryable=False)
+            return
         yield record(
             "routing",
-            agents=list(routing.agents),
-            mode=routing.mode,
-            fan_out=routing.fan_out,
-            reason=routing.reason,
+            agents=list(specialists.agents),
+            mode=specialists.mode,
+            fan_out=specialists.fan_out,
+            reason=specialists.reason,
+            route=decision.model_dump(mode="json"),
         )
 
         tool_ctx = ToolContext(
@@ -275,6 +297,8 @@ class Orchestrator:
             user_id=request.user_id,
             conversation_id=conversation.id,
             project_id=request.project_id,
+            workspace_id=space.id if space else None,
+            request=request.message,
         )
         toolbox = AgentToolbox(
             self._tool_manager,
@@ -293,6 +317,7 @@ class Orchestrator:
             notes=notes.text,
             providers=await provider_service.brief(session),
             answering_as=asked[0].label if len(asked) == 1 else "",
+            workspace=await space_service.briefing(session, space) if space else "",
             withheld=_withheld(asked),
             now=_local_time(),
         )
@@ -346,29 +371,30 @@ class Orchestrator:
                 if missing:
                     yield TokenEvent(text=f"\n\n{missing}")
                     content, speech_text = f"{content}\n\n{missing}", f"{speech_text} {missing}"
-            elif not routing.agents:
+            elif not specialists.agents:
                 agent = ExecutiveAgent(
                     self._providers,
                     temperature=self._settings.llm_temperature,
                     on_degrade=degradations.append,
                 )
-                with pinned_to(asked[0].name if asked else None):
+                with routing.following(decision):
                     async for event in self._stream_agent(agent, ctx):
                         yield event
                 yield record("agent", agent=agent.name, provider=self._providers.answering_provider)
                 content, speech_text = self._last_answer
                 agent_name = agent.name
-            elif not routing.fan_out:
-                agent = _agent_instance(routing.agents[0], self._providers, degradations.append)
-                async for event in self._stream_agent(agent, ctx):
-                    yield event
+            elif not specialists.fan_out:
+                agent = _agent_instance(specialists.agents[0], self._providers, degradations.append)
+                with routing.following(decision):
+                    async for event in self._stream_agent(agent, ctx):
+                        yield event
                 yield record("agent", agent=agent.name, provider=self._providers.answering_provider)
                 content, speech_text = self._last_answer
                 agent_name = agent.name
             else:
                 # Fan-out: specialists run without streaming, then Executive composes.
                 outputs: list[dict[str, str]] = []
-                for name in routing.agents:
+                for name in specialists.agents:
                     agent = _agent_instance(name, self._providers, degradations.append)
                     text = await self._run_agent_silent(
                         agent,
@@ -460,6 +486,20 @@ class Orchestrator:
             speech_text=speech_text,
             duration_ms=duration_ms,
         )
+
+    async def _workspace(
+        self, session: AsyncSession, request: RayRequest, conversation_id: uuid.UUID
+    ) -> WorkspaceRead | None:
+        """Where this turn belongs: as said, as picked, or where the conversation already is."""
+        spaces = await space_service.listed(session, request.user_id)
+        chosen = space_service.spoken_of(request.message, spaces) or next(
+            (space for space in spaces if space.id == request.workspace_id), None
+        )
+        if chosen is None:
+            return await space_service.of_conversation(session, request.user_id, conversation_id)
+        await space_service.move(session, request.user_id, conversation_id, chosen)
+        await session.commit()
+        return chosen
 
     async def _stream_agent(self, agent: Any, ctx: AgentContext) -> AsyncIterator[StreamEvent]:
         async for event in self._stream_agent_generator(agent.run(ctx)):

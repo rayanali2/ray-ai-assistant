@@ -110,6 +110,43 @@ export interface paths {
         patch: operations["update_project_projects__project_id__patch"];
         trace?: never;
     };
+    "/planner/extract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Extract */
+        post: operations["extract_planner_extract_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/hear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hear
+         * @description Speech to text on this computer. The recording is not kept.
+         */
+        post: operations["hear_planner_hear_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks": {
         parameters: {
             query?: never;
@@ -896,6 +933,156 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/companion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Companion */
+        get: operations["companion_companion_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Jobs */
+        get: operations["list_jobs_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Job */
+        get: operations["get_job_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{job_id}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Act On Job
+         * @description Pause, go on with, or cancel. Work already done stays on its branch.
+         */
+        post: operations["act_on_job_jobs__job_id___action__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Workspaces */
+        get: operations["list_workspaces_workspaces_get"];
+        /**
+         * Write Workspace
+         * @description Make a workspace, or replace the one with the same name.
+         */
+        put: operations["write_workspace_workspaces_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspace_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Archive Workspace
+         * @description Hide it. Its conversations and jobs stay.
+         */
+        delete: operations["archive_workspace_workspaces__workspace_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/drain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Drain
+         * @description Suspend running work before a restart. Called by ``scripts/ray-release``.
+         */
+        post: operations["drain_system_drain_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Policy */
+        get: operations["read_policy_policy_get"];
+        /** Write Policy */
+        put: operations["write_policy_policy_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1018,8 +1205,98 @@ export interface components {
             output_modality: components["schemas"]["Modality"];
             /** Project Id */
             project_id?: string | null;
+            /** Workspace Id */
+            workspace_id?: string | null;
             /** Provider */
             provider?: string | null;
+        };
+        /**
+         * CompanionAccount
+         * @description One account's allowance, as small as it can honestly be said.
+         */
+        CompanionAccount: {
+            /** Name */
+            name: string;
+            /** Label */
+            label: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "connected" | "failing" | "untested" | "not_set_up";
+            short?: components["schemas"]["LimitRead"] | null;
+            week?: components["schemas"]["LimitRead"] | null;
+        };
+        /** CompanionApproval */
+        CompanionApproval: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Tool */
+            tool: string;
+            /** Summary */
+            summary: string;
+            /** Consequence */
+            consequence: string;
+            /** Decide Here */
+            decide_here: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** CompanionJob */
+        CompanionJob: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Provider */
+            provider: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "paused" | "interrupted" | "needs_you" | "done" | "failed" | "cancelled";
+            /** Activity */
+            activity: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Actions */
+            actions: ("pause" | "resume" | "cancel")[];
+            /** Conversation Id */
+            conversation_id?: string | null;
+        };
+        /**
+         * CompanionRead
+         * @description Everything the desktop companion shows. Message contents are never in it.
+         */
+        CompanionRead: {
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Accounts */
+            accounts: components["schemas"]["CompanionAccount"][];
+            /** Jobs */
+            jobs: components["schemas"]["CompanionJob"][];
+            /** Approvals */
+            approvals: components["schemas"]["CompanionApproval"][];
+            /**
+             * Workspace
+             * @default
+             */
+            workspace: string;
         };
         /** ConversationRead */
         ConversationRead: {
@@ -1125,6 +1402,13 @@ export interface components {
              */
             workflows: components["schemas"]["WorkflowRead"][];
         };
+        /** ExtractRequest */
+        ExtractRequest: {
+            /** Text */
+            text: string;
+            /** Timezone */
+            timezone: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1145,6 +1429,11 @@ export interface components {
             diagnostics?: {
                 [key: string]: string;
             };
+        };
+        /** Heard */
+        Heard: {
+            /** Text */
+            text: string;
         };
         /** IntegrationCheck */
         IntegrationCheck: {
@@ -1230,6 +1519,81 @@ export interface components {
          * @enum {string}
          */
         InvocationStatus: "pending_approval" | "approved" | "rejected" | "executed" | "failed";
+        /**
+         * JobRead
+         * @description One piece of delegated work. ``request`` is the person's own words.
+         */
+        JobRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Conversation Id */
+            conversation_id: string | null;
+            /** Workspace Id */
+            workspace_id: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "project" | "repair" | "plan" | "firstmate" | "codevisor" | "night";
+            /** Title */
+            title: string;
+            /** Request */
+            request: string;
+            /** Contract */
+            contract: {
+                [key: string]: unknown;
+            };
+            /** Route */
+            route: {
+                [key: string]: unknown;
+            };
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "paused" | "interrupted" | "needs_you" | "done" | "failed" | "cancelled";
+            /** Activity */
+            activity: string;
+            /** Attempts */
+            attempts: number;
+            /** External System */
+            external_system: string;
+            /** External Id */
+            external_id: string;
+            /** Directory */
+            directory: string;
+            /** Branch */
+            branch: string;
+            /** Result */
+            result: string;
+            /** Evidence */
+            evidence: {
+                [key: string]: unknown;
+            };
+            /** Error */
+            error: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Actions */
+            actions?: ("pause" | "resume" | "cancel")[];
+        };
         /** LimitRead */
         LimitRead: {
             /** Key */
@@ -1403,10 +1767,93 @@ export interface components {
          */
         Modality: "text" | "voice";
         /**
+         * NightPolicy
+         * @description When unused allowance that is about to expire may go to approved work.
+         */
+        NightPolicy: {
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Paused
+             * @default false
+             */
+            paused: boolean;
+            /**
+             * Lead Hours
+             * @default 6
+             */
+            lead_hours: number;
+            /**
+             * Stop Minutes
+             * @default 10
+             */
+            stop_minutes: number;
+            /**
+             * Idle Minutes
+             * @default 45
+             */
+            idle_minutes: number;
+            /**
+             * Fresh Minutes
+             * @default 20
+             */
+            fresh_minutes: number;
+            /**
+             * Max Minutes
+             * @default 90
+             */
+            max_minutes: number;
+            /**
+             * Quiet From
+             * Format: time
+             * @default 22:00:00
+             */
+            quiet_from: string;
+            /**
+             * Quiet Until
+             * Format: time
+             * @default 08:00:00
+             */
+            quiet_until: string;
+            /** Providers */
+            providers?: string[];
+            /** Release */
+            release?: {
+                [key: string]: number;
+            };
+        };
+        /**
          * PermissionMode
          * @enum {string}
          */
         PermissionMode: "ask" | "always_allow" | "never";
+        /**
+         * Policy
+         * @description What the person decided about routing and allowances. Only they change it.
+         */
+        Policy: {
+            /** Routes */
+            routes?: {
+                [key: string]: components["schemas"]["Route"];
+            };
+            /** Reserves */
+            reserves?: {
+                [key: string]: number;
+            };
+            /**
+             * Short Reserve
+             * @default 10
+             */
+            short_reserve: number;
+            /** Alternates */
+            alternates?: {
+                [key: string]: string[];
+            };
+            night?: components["schemas"]["NightPolicy"];
+        };
         /** ProjectCreate */
         ProjectCreate: {
             /** Name */
@@ -1471,6 +1918,30 @@ export interface components {
             /** Repo Url */
             repo_url?: string | null;
         };
+        /** Proposal */
+        Proposal: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "task" | "event";
+            /** Title */
+            title: string;
+            /**
+             * When
+             * @default
+             */
+            when: string;
+            /** Start */
+            start?: string | null;
+            /** End */
+            end?: string | null;
+        };
+        /** Proposals */
+        Proposals: {
+            /** Proposals */
+            proposals: components["schemas"]["Proposal"][];
+        };
         /**
          * ProviderRead
          * @description One AI account Ray can call, described by what has actually happened.
@@ -1532,6 +2003,25 @@ export interface components {
              * @default
              */
             detail: string;
+        };
+        /**
+         * Route
+         * @description Who does a kind of work by default. Empty means the provider's own default.
+         */
+        Route: {
+            /** Provider */
+            provider: string;
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /**
+             * Effort
+             * @default medium
+             * @enum {string}
+             */
+            effort: "low" | "medium" | "high" | "xhigh";
         };
         /** TaskCreate */
         TaskCreate: {
@@ -1649,6 +2139,11 @@ export interface components {
             names?: {
                 [key: string]: string;
             };
+            /**
+             * Can Always Allow
+             * @default false
+             */
+            can_always_allow: boolean;
         };
         /** ToolPermissionRead */
         ToolPermissionRead: {
@@ -1941,6 +2436,61 @@ export interface components {
             /** Next Run At */
             next_run_at?: string | null;
         };
+        /** WorkspaceRead */
+        WorkspaceRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Aliases */
+            aliases: string[];
+            /** Project */
+            project: string;
+            /** Note Folders */
+            note_folders: string[];
+            /** Guidance */
+            guidance: string;
+            /** Preferences */
+            preferences: {
+                [key: string]: unknown;
+            };
+        };
+        /** WorkspaceWrite */
+        WorkspaceWrite: {
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @default project
+             * @enum {string}
+             */
+            kind: "chat" | "project" | "school" | "career" | "research" | "planning" | "ray";
+            /** Aliases */
+            aliases?: string[];
+            /**
+             * Project
+             * @default
+             */
+            project: string;
+            /** Note Folders */
+            note_folders?: string[];
+            /**
+             * Guidance
+             * @default
+             */
+            guidance: string;
+            /** Preferences */
+            preferences?: {
+                [key: string]: string;
+            };
+        };
     };
     responses: never;
     parameters: never;
@@ -2221,6 +2771,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extract_planner_extract_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtractRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Proposals"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hear_planner_hear_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Heard"];
                 };
             };
         };
@@ -3742,6 +4345,266 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkflowRunSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    companion_companion_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanionRead"];
+                };
+            };
+        };
+    };
+    list_jobs_jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobRead"][];
+                };
+            };
+        };
+    };
+    get_job_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    act_on_job_jobs__job_id___action__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                action: "pause" | "resume" | "cancel";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_workspaces_workspaces_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceRead"][];
+                };
+            };
+        };
+    };
+    write_workspace_workspaces_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_workspace_workspaces__workspace_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    drain_system_drain_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: number;
+                    };
+                };
+            };
+        };
+    };
+    read_policy_policy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Policy"];
+                };
+            };
+        };
+    };
+    write_policy_policy_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Policy"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Policy"];
                 };
             };
             /** @description Validation Error */
