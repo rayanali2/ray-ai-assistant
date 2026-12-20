@@ -62,6 +62,7 @@ class VoiceManager:
                 *(word.capitalize() for word in self.settings.wake_words),
                 *(entry.label for entry in CATALOG),
                 "Codex",
+                "Neon",
                 *workspace_service.projects(self.settings),
             ],
         )

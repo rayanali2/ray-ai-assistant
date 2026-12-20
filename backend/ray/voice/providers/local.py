@@ -184,7 +184,7 @@ class LocalSpeechToText:
         segments, info = await asyncio.to_thread(
             model.transcribe,
             audio_file,
-            language=self.language,
+            language=self.language or None,
             vad_filter=True,
             condition_on_previous_text=False,
             hotwords=", ".join(self.names) or None,

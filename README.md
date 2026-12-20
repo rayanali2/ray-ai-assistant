@@ -342,7 +342,7 @@ Then set in `.env`:
 ```bash
 RAY_STT_BACKEND=local
 RAY_TTS_BACKEND=local
-RAY_STT_MODEL=base        # tiny is faster and mishears more
+RAY_STT_MODEL=small.en    # English. base is a second faster and mishears more
 ```
 
 `download_voice_models.py` fetches a small Piper voice model and pre-loads the Whisper

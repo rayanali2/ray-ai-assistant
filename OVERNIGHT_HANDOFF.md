@@ -73,7 +73,7 @@ Nothing was bought. Ray turns off Antigravity's paid credits for every request i
 
 | Check | Result |
 |---|---|
-| Backend tests | 464 passed |
+| Backend tests | 467 passed |
 | Frontend tests | 84 passed |
 | Desktop tests | 7 passed |
 | Lint, formatting, types, import rules | Clean |

@@ -187,7 +187,8 @@ class Settings(BaseSettings):
     wake_word_enabled: bool = False
     # faster-whisper model size ("tiny", "base", "small" ...) or path to a converted model.
     stt_model: str = "tiny"
-    stt_language: str | None = None
+    # Empty means guess from the sound, which a short question easily gets wrong.
+    stt_language: str | None = "en"
     # Directory where downloaded Piper/openWakeWord models live. TTS resolves a
     # relative tts_voice against this directory.
     voice_models_dir: str = "~/.local/share/ray/voices"

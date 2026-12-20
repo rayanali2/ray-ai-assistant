@@ -42,6 +42,9 @@ derive their app version from the `v*` tag independently.
   vendor publishes about the plan and where the real figure is shown.
 * Fixed: days and times were counted in UTC unless a timezone was set, so evening requests
   appeared under tomorrow. Ray now uses this computer's timezone.
+* Fixed: local speech recognition guessed the language each time and could hear a short
+  English question as German. It now expects English, or the language in
+  `RAY_STT_LANGUAGE`.
 * Fixed: the launcher could mistake another container, such as a stopped copy named
   `ray-postgres-old`, for its own database.
 * Fixed: the installer test failed on a Mac that has Docker Desktop.
