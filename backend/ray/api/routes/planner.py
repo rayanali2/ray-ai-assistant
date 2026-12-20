@@ -60,6 +60,7 @@ def checked(raw: str, source: str, zone: ZoneInfo) -> Proposals:
     result = Proposals.model_validate_json(body)
     said = _plain(source)
     for item in result.proposals:
+        item.title = item.title[:1].upper() + item.title[1:]
         words = _plain(item.when)
         if item.start is not None:
             item.start = item.start.replace(tzinfo=zone)

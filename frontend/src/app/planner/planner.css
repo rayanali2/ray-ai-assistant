@@ -84,7 +84,7 @@
 .pl :is(input:not([type="checkbox"]), textarea, select) { min-height: 44px; padding: 9px 14px; border-radius: 14px; border: 1px solid var(--edge); background: var(--ground); color: var(--ink); color-scheme: dark; }
 .pl ::placeholder { color: #829a8c; opacity: 1; }
 .pl-dump-field { position: relative; }
-.pl-dump textarea { display: block; width: 100%; padding-right: 68px; resize: vertical; line-height: 1.5; }
+.pl .pl-dump textarea { display: block; width: 100%; padding-right: 68px; resize: vertical; line-height: 1.5; }
 .pl-mic { position: absolute; right: 10px; top: 10px; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: var(--raised); color: var(--leaf); transition: background-color .2s; }
 .pl-mic:hover { background: var(--edge); }
 .pl-mic[data-on] { background: var(--leaf); color: var(--forest); animation: pl-hear 1.6s ease-out infinite; }
