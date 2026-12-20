@@ -181,9 +181,14 @@ async def _start_plan(ctx: ToolContext, arguments: Args) -> Args:
 
 async def _engineering(_: ToolContext, __: Args) -> Args:
     mate, visor = FirstMate(), Codevisor()
-    ready, visible = await asyncio.gather(mate.ready(), visor.status())
+    ready, visible, opened = await asyncio.gather(mate.ready(), visor.status(), mate.session_open())
     report: Args = {
-        "firstmate": {"detail": ready.detail, "running": ready.receiving},
+        "firstmate": {
+            "detail": ready.detail
+            if ready.receiving or not opened
+            else "FirstMate is open and idle. Give it work with engineering.delegate.",
+            "running": ready.receiving or opened,
+        },
         "codevisor": {"detail": visible.detail, "running": visible.running},
     }
     if ready.installed:
@@ -252,8 +257,10 @@ async def _delegate(ctx: ToolContext, arguments: Args) -> Args:
 
 async def _prepare_firstmate(ctx: ToolContext, _: Args) -> Args:
     mate = FirstMate()
-    if (await mate.ready()).receiving:
-        raise ServiceError("FirstMate is already running.")
+    if (await mate.ready()).receiving or await mate.session_open():
+        raise ServiceError(
+            "FirstMate is already open. Give it the work with engineering.delegate; Ray wakes it."
+        )
     # It is opened in Claude Code, so a route to anything else keeps Claude's own defaults.
     route = (await policy_service.read(ctx.session, ctx.user_id)).routes.get("coordinate")
     claude = route is not None and route.provider.startswith("claude_")

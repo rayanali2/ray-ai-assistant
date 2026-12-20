@@ -54,6 +54,12 @@ esac""",
 
         self.can_wake = False  # a test must never type into a real tmux session
         patch.setattr(FirstMate, "wake", wake)
+        self.open = False
+
+        async def session_open(_: FirstMate) -> bool:
+            return self.open
+
+        patch.setattr(FirstMate, "session_open", session_open)
 
     def _script(self, name: str, body: str) -> None:
         path = self.root / "bin" / name
@@ -492,3 +498,15 @@ async def test_wake_types_only_into_ray_own_idle_session(
     assert await FirstMate(Path("/x"), Path("/x")).wake("n1") is typed
     assert all(a[a.index("-t") + 1] == "ray-firstmate" for a in calls if "-t" in a)
     assert any(a[0] == "send-keys" for a in calls) is typed
+
+
+async def test_an_open_idle_firstmate_is_given_work_not_started_again(
+    mate: Mate, session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    mate.open = True
+    ctx = ToolContext(session=session, user_id=user_id)
+    status = await get_manager().invoke(ctx, "engineering.status", {})
+    assert status.data["firstmate"]["running"] is True
+    assert "engineering.delegate" in status.data["firstmate"]["detail"]
+    start = await get_manager().invoke(ctx, "engineering.start_firstmate", {})
+    assert start.status == "failed" and "already open" in str(start.error)

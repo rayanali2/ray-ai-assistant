@@ -183,6 +183,11 @@ class FirstMate:
                         found[name] = scrub(said, MAX_OUTCOME)
         return found
 
+    async def session_open(self) -> bool:
+        """Whether the session Ray starts is there, idle or not."""
+        tmux = shutil.which("tmux")
+        return tmux is not None and await _tmux(tmux, "has-session", "-t", SESSION) is not None
+
     async def wake(self, note: str) -> bool:
         """Say a line in Ray's own FirstMate session, if it is waiting at its prompt.
 
