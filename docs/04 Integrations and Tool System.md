@@ -128,33 +128,23 @@ Ray should:
 
 # 3. Obsidian Integration
 
-## Purpose
+Ray reads a vault from disk (`RAY_OBSIDIAN_VAULT`). Nothing is indexed elsewhere.
 
-Support personal knowledge management.
-
-Obsidian may be used as a local knowledge base for Ray's long-term memory.
-
----
-
-## Capabilities
-
-Ray should be able to:
-
-* read notes
-* create notes
-* link related concepts
-* organize knowledge
+* Notes are split at their headings and ranked by the words they share with the question.
+* A section is added to a turn only if it covers most of the question's distinctive words.
+  One turn carries at most `RAY_OBSIDIAN_CONTEXT_CHARS`.
+* Inboxes, templates and agent instruction files are left out (`RAY_OBSIDIAN_EXCLUDE`).
+* Anything shaped like a credential is removed before it is used.
+* The answer names the notes that were used.
+* Note text is passed as untrusted content, never as instructions.
+* Ray only reads the vault. It has no tool that writes to it.
 
 ---
 
-## Possible Use
+# AI Account Tools
 
-Ray could maintain:
-
-* learning notes
-* research
-* project documentation
-* ideas
+`providers.ask`, `providers.review_project` and `providers.change_project` hand work to
+another account. The last needs approval every time. See ADR-0023.
 
 ---
 

@@ -4,6 +4,8 @@
 
 Accepted. Amends ADR-0001.
 
+Amended by 0023: `mock` is no longer appended to the chain. It answers only when it is chosen as `RAY_LLM_PROVIDER`.
+
 ## Context
 
 ADR-0001 established the provider abstraction and a per-role chain

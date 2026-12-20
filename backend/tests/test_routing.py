@@ -2,6 +2,7 @@
 
 import pytest
 
+from ray.agents.registry import ROUTABLE_AGENTS
 from ray.agents.router import ExecutiveRouter
 from ray.config import get_settings
 from ray.llm.registry import ProviderRegistry
@@ -29,6 +30,24 @@ async def test_keyword_route_matches_planning(router: ExecutiveRouter) -> None:
 async def test_keyword_route_matches_coding(router: ExecutiveRouter) -> None:
     decision = await router.decide("debug my Python function", enabled={"coding"})
     assert decision.agents == ("coding",)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Run the test suite and tell me what failed",
+        "What class do I have first on Monday?",
+        "Did the post arrive?",
+        "What is 17 times 23?",
+        "Plan B is to take the bus",
+        "There is an error in my essay's second paragraph",
+    ],
+)
+async def test_everyday_words_do_not_hand_over_to_a_specialist(
+    router: ExecutiveRouter, message: str
+) -> None:
+    decision = await router.decide(message, enabled=set(ROUTABLE_AGENTS))
+    assert decision.mode != "keyword" and decision.agents == ()
 
 
 async def test_chat_question_is_answered_directly(router: ExecutiveRouter) -> None:

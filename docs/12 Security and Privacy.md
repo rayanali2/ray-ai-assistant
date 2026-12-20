@@ -64,7 +64,9 @@ Ray must protect access to:
 outside `/health` and `/integrations/google/callback`. The latter uses expiring,
 single-use OAuth state and PKCE rather than a bearer token (ADR-0021). FastAPI's
 generated `/docs`, `/redoc` and `/openapi.json` are also public.
-The backend binds to `127.0.0.1`. There is deliberately no
+The backend, the web page and the database bind to `127.0.0.1`. The page adds the token to
+what it forwards, so its middleware refuses requests that another website made, or that
+reached it under a name other than `localhost`. There is deliberately no
 registration or login system — hand-rolling one for a single local user would add risk
 without adding protection. Identity resolution lives in one dependency function so real
 authentication can replace it later without touching any other code.
@@ -181,11 +183,24 @@ Ray must be honest about this.
 
 * **Memory storage and embedding computation are local.** Retrieved memory text and
   tool results may be included in prompts sent to a hosted model or subscription CLI.
-* **Conversation text does leave the machine** when a hosted LLM provider is selected
-  (the default is Google's Gemini free tier, ADR-0001). This must be stated in the
+* **Conversation text does leave the machine** when a hosted account answers. Ray may
+  send it to any account you have signed in to, and shows which one. This must be stated in the
   README and in the Settings UI.
-* For local-only model generation set `RAY_LLM_PROVIDER=ollama` and
-  `RAY_LLM_FALLBACK_PROVIDER=mock`. Browser speech and cloud integrations are
+* **Notes are searched on this machine.** Only sections that clearly match a question go
+  with it, up to a fixed size, with anything shaped like a credential removed.
+* **Vendor programs run in an empty temporary folder** without the owner's personal agent
+  instructions, and with tools off or read-only. There are two exceptions (ADR-0023).
+  Codex can still read other files from its read-only sandbox. Codex and Antigravity always
+  load their global instruction files, `AGENTS.md` and `GEMINI.md`, which Ray tells them to
+  set aside.
+* **Vendor programs do not receive Ray's settings or any API key from the environment.**
+  That keeps Ray's secrets out of them, and keeps them on the signed-in plan instead of
+  paid API credit. Prompts are not put on their command lines, which any program on the
+  machine can read.
+* **Coding work gets a separate checkout of the last commit**, so `.env` and other ignored
+  files are not in it. Its branch is never merged by Ray.
+* For local-only model generation set `RAY_LLM_PROVIDER=ollama`, `RAY_ORCHESTRATION=fixed`
+  and leave `RAY_LLM_FALLBACK_PROVIDER` empty. Browser speech and cloud integrations are
   independent network paths; changing the LLM does not disable them.
 * Browser wake-word detection operates on speech recognition transcripts: the
   browser vendor may receive audio **before** activation. Local STT/TTS uses the

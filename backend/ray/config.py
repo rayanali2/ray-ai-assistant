@@ -7,7 +7,8 @@ secret ever lives in source.
 import json
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BeforeValidator, Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -23,7 +24,27 @@ def _parse_list(value: Any) -> Any:
     return value
 
 
-ProviderName = Literal["gemini", "ollama", "mock", "claude_cli", "codex_cli"]
+def machine_timezone(link: Path = Path("/etc/localtime")) -> str:
+    """The name this computer uses, e.g. America/Toronto. UTC if it does not say."""
+    name = str(link.resolve()).partition("zoneinfo/")[2]
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return "UTC"
+    return name
+
+
+ProviderName = Literal[
+    "gemini",
+    "ollama",
+    "mock",
+    "claude_cli",
+    "codex_cli",
+    "grok_cli",
+    "devin_cli",
+    "antigravity_cli",
+]
+PROVIDER_NAMES: tuple[str, ...] = get_args(ProviderName)
 
 
 class Settings(BaseSettings):
@@ -45,14 +66,20 @@ class Settings(BaseSettings):
 
     user_name: str = "Ray User"
     user_email: str | None = None
-    user_timezone: str = "UTC"
+    # This computer's own, unless set. It decides which day a request or event falls on.
+    user_timezone: str = Field(default_factory=machine_timezone)
     data_dir: Path = Field(default_factory=lambda: Path.home() / ".local/share/ray")
     google_client_id: str = ""
     google_client_secret: str = Field(default="", repr=False)
     notion_token: str = Field(default="", repr=False)
 
-    # LLM provider selection (ADR-0001, ADR-0015). "mock" is always appended to the
-    # chain, so Ray answers even with nothing configured.
+    # LLM provider selection (ADR-0001, ADR-0015, ADR-0023).
+    # "auto" lets Ray converse through any connected provider, starting with
+    # llm_provider and skipping one that has just failed or is out of allowance.
+    # "fixed" uses exactly llm_provider and then llm_fallback_provider.
+    # The mock provider answers only when it is llm_provider: a canned reply is never
+    # substituted for a model that failed.
+    orchestration: Literal["auto", "fixed"] = "auto"
     llm_provider: ProviderName = "gemini"
     llm_router_provider: ProviderName | None = None
     llm_fallback_provider: str | None = "ollama"
@@ -62,19 +89,55 @@ class Settings(BaseSettings):
     def validate_fallbacks(cls, value: str | None) -> str | None:
         if value is not None:
             names = [name.strip() for name in value.split(",") if name.strip()]
-            if any(
-                name not in {"gemini", "ollama", "mock", "claude_cli", "codex_cli"}
-                for name in names
-            ):
+            if any(name not in PROVIDER_NAMES for name in names):
                 raise ValueError("Unknown LLM fallback provider")
             return ",".join(names)
         return None
 
     claude_cli_binary: str = "claude"
     codex_cli_binary: str = "codex"
+    grok_cli_binary: str = "grok"
+    devin_cli_binary: str = "devin"
+    antigravity_cli_binary: str = "agy"
+    # Empty means the CLI's own default model, used for delegated work.
     claude_cli_model: str = ""
     codex_cli_model: str = ""
+    grok_cli_model: str = ""
+    # Devin's free model. A paid model is only used if you name one.
+    devin_cli_model: str = "swe-2-1-low"
+    # Gemini Neon. `agy models` lists the others, and an unknown one is refused.
+    antigravity_cli_model: str = "gemini-4-neon"
+    # Conversation uses a small model so a "good morning" does not spend the
+    # allowance that real work needs. Set it empty to use the default model.
+    claude_cli_quick_model: str = "haiku"
     cli_timeout_seconds: float = Field(default=120.0, gt=0)
+    # A provider working through a delegated task takes minutes, not seconds.
+    delegation_timeout_seconds: float = Field(default=600.0, gt=0)
+
+    # Folders whose git repositories Ray may hand to a coding provider. Empty turns
+    # project delegation off. Reading needs nothing more; changing files always asks.
+    project_roots: Annotated[list[str], NoDecode, BeforeValidator(_parse_list)] = Field(
+        default_factory=list
+    )
+
+    # The second brain: an Obsidian vault read from disk. Only excerpts that match
+    # the question are ever sent to a provider.
+    obsidian_vault: str = ""
+    obsidian_exclude: Annotated[list[str], NoDecode, BeforeValidator(_parse_list)] = Field(
+        # Drafts, templates, and the instruction files written for coding agents.
+        default_factory=lambda: [
+            "00-System",
+            "06-Inbox",
+            "07-Templates",
+            "Templates",
+            "Tools",
+            "AGENTS.md",
+            "CLAUDE.md",
+            "GEMINI.md",
+        ]
+    )
+    # Characters of notes a single turn may carry (about 400 tokens). 0 turns it off.
+    obsidian_context_chars: int = Field(default=1_600, ge=0)
 
     # Provider credentials and models. The key is a secret: it is read from the
     # environment, never logged, and never written to the database.
@@ -124,7 +187,8 @@ class Settings(BaseSettings):
     wake_word_enabled: bool = False
     # faster-whisper model size ("tiny", "base", "small" ...) or path to a converted model.
     stt_model: str = "tiny"
-    stt_language: str | None = None
+    # Empty means guess from the sound, which a short question easily gets wrong.
+    stt_language: str | None = "en"
     # Directory where downloaded Piper/openWakeWord models live. TTS resolves a
     # relative tts_voice against this directory.
     voice_models_dir: str = "~/.local/share/ray/voices"

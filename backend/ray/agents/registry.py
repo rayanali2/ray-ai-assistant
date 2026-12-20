@@ -30,7 +30,21 @@ AGENTS: dict[str, AgentSpec] = {
             "composes the final answer in Ray's voice."
         ),
         tools=(
+            "providers.ask",
+            "providers.review_project",
+            "providers.change_project",
+            "knowledge.search",
+            "knowledge.read",
             "memory.search",
+            "tasks.list",
+            "tasks.create",
+            "tasks.update",
+            "calendar.list",
+            "calendar.create",
+            "projects.list",
+            "learning.update",
+            "fitness.log_workout",
+            "finance.record_transaction",
             "feedback.create_improvement_task",
             "time.now",
             "date.today",
@@ -71,6 +85,10 @@ AGENTS: dict[str, AgentSpec] = {
             "Project-aware programming help that teaches rather than replacing the user's work."
         ),
         tools=(
+            "providers.ask",
+            "providers.review_project",
+            "providers.change_project",
+            "knowledge.search",
             "projects.get",
             "github.read_repo",
             "github.read_tree",
@@ -102,6 +120,8 @@ AGENTS: dict[str, AgentSpec] = {
         tools=(
             "memory.search",
             "knowledge.search",
+            "knowledge.read",
+            "providers.ask",
             "notion.search",
             "notion.read",
             "notion.create",

@@ -13,6 +13,7 @@ import asyncio
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
+from typing import Literal
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,6 +54,11 @@ class Tool:
     summarise: Callable[[dict[str, object]], str] | None = None
     """Renders the payload as the sentence the approval card shows. The user approves
     an action they can read, not a JSON blob."""
+    timeout_seconds: float | None = None
+    """For a tool whose real work takes longer than the usual limit."""
+    prepare: Callable[[dict[str, object]], dict[str, object]] | None = None
+    """Fills in choices the model left open, before the call is shown for approval, so
+    that what is approved is exactly what later runs."""
 
     def spec(self) -> ToolSpec:
         return ToolSpec(
@@ -111,10 +117,19 @@ class ToolManager:
                 tool=name, status="denied", error=f"{name} is switched off in Settings."
             )
 
+        if tool.prepare is not None:
+            try:
+                arguments = tool.prepare(arguments)
+            except (ServiceError, ValueError, KeyError, TypeError) as exc:
+                return ToolResult(tool=name, status="failed", error=str(exc))
+
         if tool.side_effect and not self._standing_allowed(tool, mode):
             return await self._request_approval(ctx, tool, arguments)
 
         return await self._execute(ctx, tool, arguments)
+
+    def _timeout(self, tool: Tool) -> float:
+        return tool.timeout_seconds or self.settings.tool_timeout_seconds
 
     def _standing_allowed(self, tool: Tool, mode: PermissionMode) -> bool:
         return mode is PermissionMode.ALWAYS_ALLOW and tool.standing_allow_eligible
@@ -152,9 +167,7 @@ class ToolManager:
         expired" and a fabricated answer (ADR-0010).
         """
         try:
-            data = await asyncio.wait_for(
-                tool.handler(ctx, arguments), timeout=self.settings.tool_timeout_seconds
-            )
+            data = await asyncio.wait_for(tool.handler(ctx, arguments), timeout=self._timeout(tool))
         except TimeoutError:
             return await self._log_failure(ctx, tool, arguments, "Timed out.")
         except (ServiceError, ValueError, KeyError, TypeError) as exc:
@@ -219,7 +232,7 @@ class ToolManager:
         try:
             data = await asyncio.wait_for(
                 tool.handler(ctx, dict(invocation.payload)),
-                timeout=self.settings.tool_timeout_seconds,
+                timeout=self._timeout(tool),
             )
         except (TimeoutError, ServiceError, ValueError, KeyError, TypeError) as exc:
             error = "Timed out." if isinstance(exc, TimeoutError) else str(exc)
@@ -251,9 +264,15 @@ class AgentToolbox:
     can put the tools used into the trace.
     """
 
-    def __init__(self, manager: ToolManager, ctx: ToolContext) -> None:
+    def __init__(
+        self,
+        manager: ToolManager,
+        ctx: ToolContext,
+        on_status: Callable[[str, Literal["running", "completed", "failed"]], None] | None = None,
+    ) -> None:
         self._manager = manager
         self._ctx = ctx
+        self._on_status = on_status
         self.results: list[ToolResult] = []
 
     def specs(self, allowed: tuple[str, ...]) -> list[ToolSpec]:
@@ -262,8 +281,13 @@ class AgentToolbox:
     async def call(
         self, name: str, arguments: dict[str, object], *, allowed: tuple[str, ...]
     ) -> ToolResult:
+        if self._on_status:
+            self._on_status(name, "running")
         result = await self._manager.invoke(self._ctx, name, arguments, allowed=allowed)
         self.results.append(result)
+        if self._on_status:
+            failed = result.status in {"failed", "denied"}
+            self._on_status(name, "failed" if failed else "completed")
         return result
 
 
@@ -278,6 +302,7 @@ def get_manager() -> ToolManager:
         from ray.tools.domain_tools import DOMAIN_TOOLS
         from ray.tools.integration_tools import INTEGRATION_TOOLS
         from ray.tools.internal import INTERNAL_TOOLS
+        from ray.tools.provider_tools import PROVIDER_TOOLS
 
         _manager = ToolManager()
         for tool in INTERNAL_TOOLS:
@@ -285,6 +310,8 @@ def get_manager() -> ToolManager:
         for tool in INTEGRATION_TOOLS:
             _manager.register(tool)
         for tool in DOMAIN_TOOLS:
+            _manager.register(tool)
+        for tool in PROVIDER_TOOLS:
             _manager.register(tool)
         load_builtin_skills(_manager)
     return _manager

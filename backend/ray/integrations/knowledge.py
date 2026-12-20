@@ -8,7 +8,7 @@ fits the local-first requirement (ADR-0010).
 from __future__ import annotations
 
 import asyncio
-import re
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -17,6 +17,10 @@ import httpx
 
 from ray.config import get_settings
 from ray.integrations.base import Adapter, AdapterResult
+from ray.integrations.vault import open_vault, redact
+
+MAX_NOTE_CHARS = 6_000
+"""A note read in full still has to fit beside everything else in the prompt."""
 
 
 class ObsidianAdapter(Adapter):
@@ -24,8 +28,9 @@ class ObsidianAdapter(Adapter):
 
     name = "obsidian"
 
-    def __init__(self, vault_path: str | None = None) -> None:
+    def __init__(self, vault_path: str | None = None, exclude: Sequence[str] = ()) -> None:
         self.vault_path = vault_path
+        self.exclude = exclude
 
     def _vault(self) -> Path | None:
         if not self.vault_path:
@@ -41,8 +46,9 @@ class ObsidianAdapter(Adapter):
             return AdapterResult(
                 ok=False, data={}, error="Obsidian vault path is not configured or does not exist."
             )
-        md_files = list(path.rglob("*.md"))
-        return AdapterResult(ok=True, data={"vault": str(path), "note_count": len(md_files)})
+        index = open_vault(path, self.exclude)
+        await asyncio.to_thread(index.refresh)
+        return AdapterResult(ok=True, data={"vault": str(path), "note_count": len(index)})
 
     async def read(self, path: str = "", **kwargs: Any) -> AdapterResult:
         """Read a note by relative path, or search all notes if ``query`` is given."""
@@ -56,9 +62,11 @@ class ObsidianAdapter(Adapter):
         if not vault:
             return AdapterResult(ok=False, data={}, error="No vault configured.")
         note_path = (vault / relative_path).resolve()
-        # Guard against traversal outside the vault.
-        if not str(note_path).startswith(str(vault)):
+        # Guard against traversal outside the vault, and into folders it keeps private.
+        if not note_path.is_relative_to(vault):
             return AdapterResult(ok=False, data={}, error="Path is outside the vault.")
+        if not open_vault(vault, self.exclude).allows(note_path):
+            return AdapterResult(ok=False, data={}, error="That folder is excluded from Ray.")
         if not note_path.is_file():
             return AdapterResult(ok=False, data={}, error=f"Note {relative_path!r} not found.")
         try:
@@ -70,8 +78,9 @@ class ObsidianAdapter(Adapter):
             data={
                 "path": relative_path,
                 "name": note_path.stem,
-                "content": content,
+                "content": redact(content)[:MAX_NOTE_CHARS],
                 "word_count": len(content.split()),
+                "truncated": len(content) > MAX_NOTE_CHARS,
             },
         )
 
@@ -79,24 +88,21 @@ class ObsidianAdapter(Adapter):
         vault = self._vault()
         if not vault:
             return AdapterResult(ok=False, data={}, error="No vault configured.")
-        pattern = re.compile(re.escape(query), re.IGNORECASE)
-        matches: list[dict[str, Any]] = []
-        for md_file in vault.rglob("*.md"):
-            try:
-                content = md_file.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-            if pattern.search(content):
-                rel = str(md_file.relative_to(vault))
-                # Find the first matching line as a preview.
-                preview = ""
-                for line in content.splitlines():
-                    if pattern.search(line):
-                        preview = line.strip()
-                        break
-                matches.append({"path": rel, "name": md_file.stem, "preview": preview})
-                if len(matches) >= limit:
-                    break
+        index = open_vault(vault, self.exclude)
+        await asyncio.to_thread(index.refresh)
+        found = await asyncio.to_thread(index.search, query, limit=limit)
+        matches = [
+            {
+                "path": item.path,
+                "name": item.name,
+                "heading": item.heading,
+                "preview": item.text,
+                "score": item.score,
+                "coverage": item.coverage,
+                "matched": item.matched,
+            }
+            for item in found
+        ]
         return AdapterResult(
             ok=True, data={"query": query, "matches": matches, "count": len(matches)}
         )

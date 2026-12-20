@@ -30,7 +30,9 @@ Phases below record the delivery sequence, not a promise that every original des
 goal is verified on every platform. Main includes Electron (v0.2.1 release), Mac
 user-local bootstrap/automatic provider selection, official Claude/Codex CLI
 providers, ffmpeg decoding for local STT, live Google Calendar/Notion adapters,
-and per-model Gemini quota cooldown/fallback. See README for current commands.
+and per-model Gemini quota cooldown/fallback. The main screen is now one voice-first
+view around a WebGL core, and Ray asks, chooses and delegates across Claude, ChatGPT,
+Grok, Devin and Gemini (ADR-0023). See README for current commands.
 Docker installation and model/account setup still require user action.
 
 ---
@@ -460,7 +462,6 @@ all original voice/privacy or platform goals are complete.
 * Signed, notarized macOS releases and Windows installer
 * Linux Flatpak distribution (AppImage packaging is available for local verification)
 * "Ray" and "Jarvis" wake-word aliases with per-alias confirmation tones
-* Cinematic Iron Man/JARVIS reactor-style HUD polish (ambient glow, voice-driven visual state)
 * Additional capabilities for the existing fitness, content and finance agents
 * Continuous local HUD wake-word capture (browser wake currently uses Web Speech)
 

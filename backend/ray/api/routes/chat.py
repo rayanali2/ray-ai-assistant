@@ -18,6 +18,7 @@ from ray.core.contracts import RayRequest
 from ray.core.events import ErrorEvent
 from ray.core.orchestrator import Orchestrator
 from ray.db.session import get_session, get_sessionmaker
+from ray.llm.catalog import BY_NAME
 from ray.llm.registry import get_registry
 from ray.schemas import ChatRequest, ConversationRead, ConversationSummary, ProviderStatus
 from ray.security.auth import get_current_user_id
@@ -37,6 +38,8 @@ async def send_message(
     session: AsyncSession = Depends(get_session),
     orchestrator: Orchestrator = Depends(get_orchestrator),
 ) -> StreamingResponse:
+    if data.provider is not None and data.provider not in BY_NAME:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown provider")
     user = await user_service.get_user(session, user_id)
     user_name = user.name if user is not None else "there"
 
@@ -47,6 +50,7 @@ async def send_message(
         input_modality=data.input_modality,
         output_modality=data.output_modality,
         project_id=data.project_id,
+        provider=data.provider,
     )
 
     async def stream() -> AsyncIterator[str]:

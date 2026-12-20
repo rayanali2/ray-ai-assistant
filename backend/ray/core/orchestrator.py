@@ -8,9 +8,11 @@ plausible fiction instead of a fact.
 """
 
 import asyncio
+import contextlib
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
+from datetime import datetime
 from typing import Any, cast
 
 import structlog
@@ -25,25 +27,42 @@ from ray.agents.fitness import FitnessAgent
 from ray.agents.learning import LearningAgent
 from ray.agents.planning import PlanningAgent
 from ray.agents.research import ResearchAgent
-from ray.agents.router import ExecutiveRouter
+from ray.agents.router import ExecutiveRouter, RoutingDecision
 from ray.config import Settings, get_settings
+from ray.core import addressing
 from ray.core.contracts import RayRequest, TraceEvent, TraceStage
 from ray.core.events import (
     ApprovalEvent,
     DoneEvent,
     ErrorEvent,
+    ProviderEvent,
     StreamEvent,
     TokenEvent,
+    ToolStreamEvent,
     TraceStreamEvent,
 )
 from ray.db.session import get_sessionmaker
-from ray.domain.enums import MessageRole
-from ray.llm.base import LLMError
-from ray.llm.registry import Degradation, ProviderRegistry, get_registry
+from ray.domain.enums import MessageRole, Modality
+from ray.llm.base import LLMError, ProviderUnavailableError
+from ray.llm.catalog import BY_NAME, ProviderEntry, label_for
+from ray.llm.registry import (
+    Activity,
+    Degradation,
+    ProviderRegistry,
+    get_registry,
+    pinned_to,
+    watching,
+)
 from ray.memory.extraction import MemoryExtractor
 from ray.memory.retrieval import Retriever, get_retriever
 from ray.memory.writer import MemoryWriter
-from ray.services import activity_service, agent_service, conversation_service
+from ray.services import (
+    activity_service,
+    agent_service,
+    conversation_service,
+    knowledge_service,
+    provider_service,
+)
 from ray.tools.manager import AgentToolbox, ToolContext, ToolManager, get_manager
 
 log = structlog.get_logger()
@@ -51,7 +70,73 @@ log = structlog.get_logger()
 _BACKGROUND: set[asyncio.Task[None]] = set()
 
 
-def _agent_instance(name: str, providers: ProviderRegistry) -> Any:
+_COMPARE = (
+    "Those are answers from the AI providers that were asked. Report them back: lead with "
+    "what they agree on, then say who differs and how, by name. Correct nothing silently, "
+    "and if one failed to answer, say so."
+)
+
+
+def _provider_event(activity: Activity) -> ProviderEvent:
+    return ProviderEvent(
+        provider=activity.provider,
+        label=label_for(activity.provider),
+        status=activity.status,
+        purpose=activity.purpose,
+        detail=activity.detail,
+    )
+
+
+def _who_was_asked(request: RayRequest) -> tuple[ProviderEntry, ...]:
+    """A name in the sentence wins: a choice in the interface stays on between requests,
+    and this one was made just now."""
+    spoken = request.input_modality is Modality.VOICE
+    named = addressing.asked_for(addressing.heard(request.message) if spoken else request.message)
+    if named or not request.provider:
+        return named
+    entry = BY_NAME.get(request.provider)
+    return (entry,) if entry else ()
+
+
+def _withheld(asked: tuple[ProviderEntry, ...]) -> tuple[str, ...]:
+    """Someone asked for by name may not pass the question on to someone else."""
+    if len(asked) != 1:
+        return ()
+    return ("providers.ask", "web.", "news.") if asked[0].searches else ("providers.ask",)
+
+
+def _briefing(ctx: AgentContext) -> str:
+    """What a provider needs when it cannot see the conversation."""
+    parts = [
+        f"{ctx.user_name} put this to several AI assistants at once, and you are one of them. "
+        "Give your own answer only. The others are being asked separately.\n\n"
+        f"{ctx.message}"
+    ]
+    if ctx.history:
+        recent = "\n".join(f"{m.role}: {m.content[:500]}" for m in ctx.history[-4:])
+        parts.append(f"Recent conversation, for context:\n{recent}")
+    if ctx.notes:
+        parts.append(f"Possibly relevant notes:\n{ctx.notes}")
+    return "\n\n".join(parts)
+
+
+def _unmentioned_failures(answers: list[dict[str, Any]], content: str) -> str:
+    """Who was asked and gave nothing, if the summary left them out."""
+    return " ".join(
+        f"{answer['provider']} did not answer: {answer['error']}."
+        for answer in answers
+        if not answer["ok"] and answer["provider"].lower() not in content.lower()
+    )
+
+
+def _local_time() -> str:
+    now = datetime.now().astimezone()
+    return f"{now:%A}, {now.day} {now:%B %Y, %H:%M %Z}"
+
+
+def _agent_instance(
+    name: str, providers: ProviderRegistry, on_degrade: Callable[[Degradation], None]
+) -> Any:
     constructors: dict[str, type] = {
         "executive": ExecutiveAgent,
         "planning": PlanningAgent,
@@ -62,7 +147,7 @@ def _agent_instance(name: str, providers: ProviderRegistry) -> Any:
         "content": ContentAgent,
         "finance": FinanceAgent,
     }
-    return constructors[name](providers)
+    return constructors[name](providers, on_degrade=on_degrade)
 
 
 class Orchestrator:
@@ -87,6 +172,41 @@ class Orchestrator:
 
     async def run(
         self, session: AsyncSession, request: RayRequest, user_name: str
+    ) -> AsyncIterator[StreamEvent]:
+        """Run one turn, yielding what happens as it happens.
+
+        The pipeline runs as its own task and reports through a queue. That is what
+        lets a provider's start or a tool's progress reach the screen while the
+        pipeline is still waiting on it. Abandoning this generator stops the task,
+        and with it any provider process.
+        """
+        queue: asyncio.Queue[StreamEvent | None] = asyncio.Queue()
+
+        async def pipeline() -> None:
+            try:
+                with watching(lambda activity: queue.put_nowait(_provider_event(activity))):
+                    async for event in self._pipeline(session, request, user_name, queue):
+                        queue.put_nowait(event)
+            finally:
+                queue.put_nowait(None)
+
+        task = asyncio.create_task(pipeline())
+        try:
+            while (event := await queue.get()) is not None:
+                yield event
+            await task
+        finally:
+            if not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+
+    async def _pipeline(
+        self,
+        session: AsyncSession,
+        request: RayRequest,
+        user_name: str,
+        queue: "asyncio.Queue[StreamEvent | None]",
     ) -> AsyncIterator[StreamEvent]:
         started = time.perf_counter()
         trace: list[TraceEvent] = []
@@ -123,10 +243,25 @@ class Orchestrator:
             categories=sorted({m.category for m in memories}),
         )
 
+        notes = await knowledge_service.relevant(
+            session, request.user_id, request.message, self._settings
+        )
+        if notes.sources:
+            # Named, never quoted: the trace says which notes left the vault.
+            yield record("notes", sources=list(notes.sources), characters=len(notes.text))
+
+        asked = _who_was_asked(request)
         agents_enabled = {
             a.name for a in await agent_service.list_agents(session, request.user_id) if a.enabled
         }
-        routing = await self._router.decide(request.message, enabled=agents_enabled)
+        if asked:
+            routing = RoutingDecision(
+                agents=(),
+                mode="explicit",
+                reason=f"Asked for {' and '.join(entry.label for entry in asked)}.",
+            )
+        else:
+            routing = await self._router.decide(request.message, enabled=agents_enabled)
         yield record(
             "routing",
             agents=list(routing.agents),
@@ -141,7 +276,11 @@ class Orchestrator:
             conversation_id=conversation.id,
             project_id=request.project_id,
         )
-        toolbox = AgentToolbox(self._tool_manager, tool_ctx)
+        toolbox = AgentToolbox(
+            self._tool_manager,
+            tool_ctx,
+            on_status=lambda tool, status: queue.put_nowait(ToolStreamEvent(tool, status)),
+        )
         ctx = AgentContext(
             user_id=request.user_id,
             user_name=user_name,
@@ -151,6 +290,11 @@ class Orchestrator:
             tools=toolbox,
             output_modality=request.output_modality,
             project_id=request.project_id,
+            notes=notes.text,
+            providers=await provider_service.brief(session),
+            answering_as=asked[0].label if len(asked) == 1 else "",
+            withheld=_withheld(asked),
+            now=_local_time(),
         )
 
         agent_name = "executive"
@@ -160,15 +304,62 @@ class Orchestrator:
         agent: Any = None
 
         try:
-            if not routing.agents:
-                agent = ExecutiveAgent(self._providers, temperature=self._settings.llm_temperature)
-                async for event in self._stream_agent(agent, ctx):
+            if len(asked) > 1:
+                # Asked of several: they answer at the same time, then Ray reports back.
+                agent = ExecutiveAgent(
+                    self._providers,
+                    temperature=self._settings.llm_temperature,
+                    on_degrade=degradations.append,
+                )
+                result = await toolbox.call(
+                    "providers.ask",
+                    {"providers": [entry.name for entry in asked], "task": _briefing(ctx)},
+                    allowed=("providers.ask",),
+                )
+                answers = cast(list[dict[str, Any]], result.data.get("results", []))
+                if not any(answer["ok"] for answer in answers):
+                    reasons = "; ".join(f"{a['provider']}: {a['error']}" for a in answers)
+                    raise ProviderUnavailableError(reasons or result.error)
+                async for event in self._stream_agent_generator(
+                    agent.compose(
+                        ctx,
+                        [
+                            {
+                                "agent": answer["provider"],
+                                "content": answer.get("answer")
+                                or f"(Failed to answer: {answer['error']})",
+                            }
+                            for answer in answers
+                        ],
+                        instruction=_COMPARE,
+                    )
+                ):
                     yield event
+                yield record(
+                    "agent",
+                    agent=agent.name,
+                    provider=self._providers.answering_provider,
+                    composing=True,
+                )
+                content, speech_text = self._last_answer
+                missing = _unmentioned_failures(answers, content)
+                if missing:
+                    yield TokenEvent(text=f"\n\n{missing}")
+                    content, speech_text = f"{content}\n\n{missing}", f"{speech_text} {missing}"
+            elif not routing.agents:
+                agent = ExecutiveAgent(
+                    self._providers,
+                    temperature=self._settings.llm_temperature,
+                    on_degrade=degradations.append,
+                )
+                with pinned_to(asked[0].name if asked else None):
+                    async for event in self._stream_agent(agent, ctx):
+                        yield event
                 yield record("agent", agent=agent.name, provider=self._providers.answering_provider)
                 content, speech_text = self._last_answer
                 agent_name = agent.name
             elif not routing.fan_out:
-                agent = _agent_instance(routing.agents[0], self._providers)
+                agent = _agent_instance(routing.agents[0], self._providers, degradations.append)
                 async for event in self._stream_agent(agent, ctx):
                     yield event
                 yield record("agent", agent=agent.name, provider=self._providers.answering_provider)
@@ -178,19 +369,10 @@ class Orchestrator:
                 # Fan-out: specialists run without streaming, then Executive composes.
                 outputs: list[dict[str, str]] = []
                 for name in routing.agents:
-                    agent = _agent_instance(name, self._providers)
+                    agent = _agent_instance(name, self._providers, degradations.append)
                     text = await self._run_agent_silent(
                         agent,
-                        AgentContext(
-                            user_id=ctx.user_id,
-                            user_name=ctx.user_name,
-                            message=ctx.message,
-                            history=ctx.history,
-                            memories=ctx.memories,
-                            tools=ctx.tools,
-                            output_modality=ctx.output_modality,
-                            project_id=ctx.project_id,
-                        ),
+                        ctx,
                     )
                     yield record(
                         "agent", agent=agent.name, provider=self._providers.answering_provider
@@ -198,7 +380,9 @@ class Orchestrator:
                     outputs.append({"agent": agent.name, "content": text})
 
                 exec_agent = ExecutiveAgent(
-                    self._providers, temperature=self._settings.llm_temperature
+                    self._providers,
+                    temperature=self._settings.llm_temperature,
+                    on_degrade=degradations.append,
                 )
                 async for event in self._stream_agent_generator(exec_agent.compose(ctx, outputs)):
                     yield event
@@ -217,14 +401,19 @@ class Orchestrator:
                 session, request, conversation.id, agent_name, started, success=False
             )
             yield ErrorEvent(
-                message=f"{exc.provider or 'The model provider'} could not answer: {exc}",
+                message=f"{label_for(exc.provider)} could not answer: {exc}"
+                if exc.provider
+                else str(exc),
                 retryable=exc.is_retryable,
             )
             return
 
-        for degradation in degradations:
+        for failed, reason in dict.fromkeys((d.failed_provider, d.reason) for d in degradations):
             yield record(
-                "compose", degraded_from=degradation.failed_provider, reason=degradation.reason
+                "provider",
+                failed=failed,
+                reason=reason,
+                answered_by=self._providers.answering_provider,
             )
 
         if toolbox.results:
@@ -311,6 +500,12 @@ class Orchestrator:
             return
 
         async def learn() -> None:
+            # This outlives the turn, so it must not report to the turn's stream or
+            # inherit the provider the person picked for it.
+            with watching(None), pinned_to(None):
+                await remember()
+
+        async def remember() -> None:
             async with get_sessionmaker()() as learn_session:
                 await self._writer.write_exchange(
                     learn_session,

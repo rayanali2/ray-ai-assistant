@@ -4,6 +4,8 @@
 
 Accepted.
 
+Extended by 0023: Grok, Devin and Antigravity are added, and these providers can now use Ray's tools.
+
 ## Decision
 
 Support `claude_cli` (official Claude Code) and `codex_cli` (official OpenAI Codex)

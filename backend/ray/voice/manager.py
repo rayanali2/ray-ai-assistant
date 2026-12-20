@@ -7,6 +7,7 @@ that drive the ``/voice/stream`` WebSocket.
 
 import asyncio
 import base64
+import contextlib
 import json
 import uuid
 from dataclasses import dataclass, field
@@ -14,11 +15,13 @@ from dataclasses import dataclass, field
 import structlog
 from fastapi import WebSocket
 
+from ray.api.sse import format_event
 from ray.config import Settings, get_settings
 from ray.core.contracts import RayRequest
 from ray.core.orchestrator import Orchestrator
 from ray.domain.enums import Modality
-from ray.services import user_service
+from ray.llm.catalog import CATALOG
+from ray.services import user_service, workspace_service
 from ray.voice.base import SpeechRequest, VoiceError
 from ray.voice.providers.local import LocalSpeechToText, LocalTextToSpeech, LocalWakeWord
 
@@ -55,6 +58,13 @@ class VoiceManager:
         return LocalSpeechToText(
             model_name=self.settings.stt_model,
             language=self.settings.stt_language,
+            names=[
+                *(word.capitalize() for word in self.settings.wake_words),
+                *(entry.label for entry in CATALOG),
+                "Codex",
+                "Neon",
+                *workspace_service.projects(self.settings),
+            ],
         )
 
     def _build_tts(self) -> LocalTextToSpeech:
@@ -111,6 +121,10 @@ class VoiceSession:
         self.state = "armed" if manager.settings.wake_word_enabled else "idle"
         self.audio_buffer = bytearray()
         self.current_task: asyncio.Task[None] | None = None
+        # Kept across turns so a spoken follow-up has something to follow.
+        self.conversation_id: uuid.UUID | None = None
+        self.provider: str | None = None
+        """Who the person picked to answer, if anyone."""
 
     async def run(self, websocket: WebSocket) -> None:
         await websocket.accept()
@@ -145,6 +159,10 @@ class VoiceSession:
 
         if msg_type == "start":
             self.audio_buffer.clear()
+            if data.get("conversation_id"):
+                with contextlib.suppress(ValueError):
+                    self.conversation_id = uuid.UUID(str(data["conversation_id"]))
+            self.provider = str(data["provider"])[:40] if data.get("provider") else None
             self.state = "listening"
             await self._send_state(websocket)
         elif msg_type == "stop":
@@ -218,17 +236,32 @@ class VoiceSession:
             request = RayRequest(
                 user_id=self.user_id,
                 message=text,
+                conversation_id=self.conversation_id,
                 input_modality=Modality.VOICE,
                 output_modality=Modality.VOICE,
+                provider=self.provider,
             )
 
             content_parts: list[str] = []
             speech_text: str = ""
+            failure = ""
             async for event in orchestrator.run(session, request, user_name):
                 if event.event == "token":
                     content_parts.append(event.text)
                 elif event.event == "done":
                     speech_text = event.speech_text or ""
+                    self.conversation_id = event.conversation_id
+                elif event.event == "error":
+                    failure = event.message
+                # The same events the typed path streams, so both show the same thing.
+                frame = format_event(event).partition("data: ")[2]
+                await self._send(websocket, "event", {"event": json.loads(frame)})
+
+            if failure:
+                await self._send_error(websocket, failure)
+                self.state = "armed" if self.manager.settings.wake_word_enabled else "idle"
+                await self._send_state(websocket)
+                return
 
             content = "".join(content_parts)
             if not speech_text and content:

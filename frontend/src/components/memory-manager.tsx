@@ -117,7 +117,7 @@ export function MemoryManager() {
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-hud-muted">
-          <span className="uppercase tracking-widest">Remember</span>
+          <span className="">Remember</span>
           {CATEGORIES.map((item) => {
             const off = disabled.includes(item);
             return (
@@ -128,7 +128,7 @@ export function MemoryManager() {
                   void act(() => setDisabledCategories(toggleCategory(disabled, item)))
                 }
                 aria-pressed={!off}
-                className={`rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest ${
+                className={`rounded-full border px-2 py-0.5 text-xs ${
                   off
                     ? "border-hud-border text-hud-muted line-through"
                     : "border-hud-accent/60 text-hud-accent"
@@ -142,7 +142,7 @@ export function MemoryManager() {
         </div>
 
         {stats !== null && (
-          <p className="mt-2 text-[11px] text-hud-muted">
+          <p className="mt-2 text-xs text-hud-muted">
             {stats.total} live · {stats.superseded} superseded
             {stats.unembedded > 0 && ` · ${stats.unembedded} not searchable`}
           </p>
@@ -196,11 +196,11 @@ function MemoryRow({
   return (
     <li className="rounded-md border border-hud-border bg-hud-panel p-3">
       <div className="flex items-start justify-between gap-3">
-        <span className="font-mono text-[10px] uppercase tracking-widest text-hud-accent/70">
+        <span className="text-xs text-hud-accent/70">
           {memory.category} · {memory.importance}/5
           {row.score !== undefined && ` · score ${describeScore(row.score)}`}
         </span>
-        <div className="flex shrink-0 gap-2 text-[11px]">
+        <div className="flex shrink-0 gap-2 text-xs">
           <button
             type="button"
             onClick={() => setEditing((previous) => !previous)}
@@ -252,7 +252,7 @@ function MemoryRow({
       )}
 
       {/* Provenance: where this came from, and when Ray last found it useful. */}
-      <p className="mt-1 text-[11px] italic text-hud-muted">
+      <p className="mt-1 text-xs italic text-hud-muted">
         {memory.why !== "" ? `${memory.why} ` : ""}
         <span className="not-italic">
           via {memory.source} · {relativeDate(memory.created_at)} · used {memory.hit_count}×
@@ -301,7 +301,7 @@ function AddMemory({
       </select>
       <button
         type="submit"
-        className="rounded-md border border-hud-accent/60 px-3 py-2 text-xs uppercase tracking-widest text-hud-accent"
+        className="rounded-md border border-hud-accent/60 px-3 py-2 text-xs text-hud-accent"
       >
         Remember
       </button>

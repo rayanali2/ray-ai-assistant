@@ -2,15 +2,23 @@
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from google.genai.errors import ClientError, ServerError
 
 from ray.api.routes import health
 from ray.config import Settings
-from ray.llm.base import CompletionRequest, LLMMessage, ProviderUnavailableError, RateLimitedError
+from ray.llm.base import (
+    CompletionRequest,
+    LLMMessage,
+    ProviderRequestError,
+    ProviderUnavailableError,
+    RateLimitedError,
+)
 from ray.llm.providers import gemini
 from ray.llm.quota import quota_delay
 from ray.llm.registry import ProviderRegistry
@@ -39,7 +47,12 @@ def scripted(monkeypatch):
                 for event in events:
                     if isinstance(event, Exception):
                         raise event
-                    yield SimpleNamespace(text=event, function_calls=None, usage_metadata=None)
+                    content = SimpleNamespace(parts=[SimpleNamespace(text=event)])
+                    yield SimpleNamespace(
+                        candidates=[SimpleNamespace(content=content)],
+                        function_calls=None,
+                        usage_metadata=None,
+                    )
 
             return stream()
 
@@ -108,7 +121,7 @@ async def test_complete_tries_lite_and_skips_primary_until_reset(scripted):
 
 @pytest.mark.parametrize("streaming", [False, True])
 @pytest.mark.parametrize("fallback_models", ["", "lite"])
-async def test_registry_skips_all_cooled_models_and_explains_mock(
+async def test_registry_skips_cooled_models_and_names_who_answered_instead(
     scripted, streaming, fallback_models
 ):
     provider, calls, clock = scripted(
@@ -116,9 +129,10 @@ async def test_registry_skips_all_cooled_models_and_explains_mock(
         fallback_models=fallback_models,
     )
     registry = ProviderRegistry(
-        Settings(_env_file=None, llm_provider="gemini", llm_fallback_provider="mock")
+        Settings(_env_file=None, llm_provider="gemini", llm_fallback_provider="ollama")
     )
     registry.register("gemini", provider)
+    registry.register("ollama", FakeProvider(["from ollama"], name="ollama"))
     degradations = []
 
     async def answer():
@@ -130,26 +144,28 @@ async def test_registry_skips_all_cooled_models_and_explains_mock(
 
     for _ in range(2):
         text = await answer()
-        assert "Canned response" in text and "daily quota used up" in text
-        assert registry.active_provider == registry.answering_provider == "mock"
+        assert text == "from ollama"
+        assert registry.active_provider == registry.answering_provider == "ollama"
+        assert "quota used up" in degradations[-1].reason
     assert calls == (["primary", "lite"] if fallback_models else ["primary"])
     assert len(degradations) == 2
     assert "fake-test-key" not in json.dumps([i.detail for i in registry.describe()])
     clock[0] += 37921
+    registry.forgive("gemini")
     assert await answer() == "real answer"
     assert registry.active_provider == registry.answering_provider == "gemini"
 
 
 @pytest.mark.parametrize("streaming", [False, True])
-async def test_router_mock_output_is_unchanged_during_gemini_cooldown(scripted, streaming):
+async def test_router_output_is_unchanged_during_gemini_cooldown(scripted, streaming):
     provider, calls, _ = scripted({"primary": [[quota()]]}, fallback_models="")
     registry = ProviderRegistry(
-        Settings(_env_file=None, llm_provider="gemini", llm_fallback_provider="mock")
+        Settings(_env_file=None, llm_provider="gemini", llm_fallback_provider="ollama")
     )
     registry.register("gemini", provider)
     structured = '{"agents": ["executive"]}'
-    registry.register("mock", FakeProvider(name="mock", chunks=[structured]))
-    assert "daily quota used up" in (await registry.complete(REQUEST)).text
+    registry.register("ollama", FakeProvider(name="ollama", chunks=[structured]))
+    assert (await registry.complete(REQUEST)).provider == "ollama"
     assert provider.cooldown_detail()
 
     if streaming:
@@ -183,14 +199,43 @@ async def test_stream_model_fallback_finishes_normally(scripted):
     assert calls == ["primary", "lite"]
 
 
-async def test_nonquota_errors_do_not_try_model_fallback(scripted):
-    provider, calls, _ = scripted(
-        {"primary": [[ServerError(503, {"error": {"message": "offline"}})]]}
+@pytest.mark.parametrize("failure", ["overloaded", "timeout"])
+async def test_an_overloaded_model_is_rested_and_the_next_one_answers(scripted, failure):
+    error = (
+        ServerError(503, {"error": {"message": "offline"}})
+        if failure == "overloaded"
+        else httpx.ReadTimeout("slow")
     )
-    with pytest.raises(ProviderUnavailableError):
+    provider, calls, _ = scripted({"primary": [[error]], "lite": [["one"], ["two"]]})
+    assert (await provider.complete(REQUEST)).text == "one"
+    assert (await anext(provider.stream(REQUEST))).text == "two"
+    assert calls == ["primary", "lite", "lite"]
+    assert provider.info().configured
+
+
+async def test_a_silent_model_does_not_hold_up_a_conversation(scripted, monkeypatch):
+    monkeypatch.setattr("ray.llm.providers.gemini.PATIENCE_SECONDS", 0.02)
+    provider, calls, _ = scripted({"primary": [["late"]], "lite": [["quick"]]})
+    answer = provider._client.aio.models.generate_content_stream
+
+    async def slow(*, model, **rest):
+        if model == "primary":
+            calls.append("primary")
+            await asyncio.sleep(5)
+        return await answer(model=model, **rest)
+
+    monkeypatch.setattr(provider._client.aio.models, "generate_content_stream", slow)
+    request = replace(REQUEST, effort="quick")
+    assert (await anext(provider.stream(request))).text == "quick"
+    assert calls == ["primary", "lite"]
+
+
+async def test_a_rejected_request_does_not_try_another_model(scripted):
+    error = ClientError(400, {"error": {"message": "bad request"}})
+    provider, calls, _ = scripted({"primary": [[error]]})
+    with pytest.raises(ProviderRequestError):
         await provider.complete(REQUEST)
     assert calls == ["primary"]
-    assert provider.info().detail == ""
 
 
 async def test_attribution_is_task_local_and_router_does_not_overwrite_it():
@@ -199,7 +244,7 @@ async def test_attribution_is_task_local_and_router_does_not_overwrite_it():
             _env_file=None,
             llm_provider="gemini",
             llm_router_provider="ollama",
-            llm_fallback_provider="mock",
+            llm_fallback_provider="ollama",
         )
     )
     registry.register("gemini", FakeProvider(name="gemini"))
@@ -221,15 +266,26 @@ async def test_attribution_is_task_local_and_router_does_not_overwrite_it():
 async def test_health_reports_quota_not_missing_key(scripted, monkeypatch, auth_client):
     provider, _, _ = scripted({"primary": [[quota()]]}, fallback_models="")
     registry = ProviderRegistry(
-        Settings(_env_file=None, llm_provider="gemini", llm_fallback_provider="mock")
+        Settings(_env_file=None, llm_provider="gemini", llm_fallback_provider="ollama")
     )
     registry.register("gemini", provider)
+    registry.register("ollama", FakeProvider(name="ollama"))
     await registry.complete(REQUEST)
     monkeypatch.setattr(health, "get_registry", lambda: registry)
     result = (await auth_client.get("/health")).json()
-    assert result["llm_provider"] == "mock"
+    assert result["llm_provider"] == "ollama"
     assert "daily quota used up" in result["diagnostics"]["gemini_quota"]
-    assert "No model configured" not in result["diagnostics"]["suggestion"]
+    assert "No model configured" not in result["diagnostics"].get("suggestion", "")
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_a_timeout_is_a_provider_failure_and_not_a_crash(scripted, streaming):
+    provider, _, _ = scripted({"primary": [[httpx.ReadTimeout("slow")]]}, fallback_models="")
+    with pytest.raises(ProviderUnavailableError, match="did not answer in time"):
+        if streaming:
+            _ = [chunk async for chunk in provider.stream(REQUEST)]
+        else:
+            await provider.complete(REQUEST)
 
 
 async def test_healthy_primary_never_calls_lite(scripted):

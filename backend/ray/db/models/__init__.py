@@ -10,6 +10,7 @@ from ray.db.models.integration import Integration
 from ray.db.models.learning import LearningRecord
 from ray.db.models.memory import Memory
 from ray.db.models.project import Project
+from ray.db.models.provider import ProviderCall, ProviderLimit
 from ray.db.models.task import Task
 from ray.db.models.tool import ToolInvocation, ToolPermission
 from ray.db.models.user import User
@@ -25,6 +26,8 @@ __all__ = [
     "Memory",
     "Message",
     "Project",
+    "ProviderCall",
+    "ProviderLimit",
     "Task",
     "ToolInvocation",
     "ToolPermission",

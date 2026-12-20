@@ -76,25 +76,36 @@ export function parseMarkdown(source: string): Block[] {
   return blocks;
 }
 
-/** Bold and inline code, applied to text that is already escaped by React. */
+const INLINE = /(`[^`]+`|\*\*[^*]+\*\*|(?<![*\w])\*[^*\s](?:[^*\n]*[^*\s])?\*(?![*\w])|\[(?:\[[^\]\n]*\]|[^[\]\n])+\]\(https?:\/\/[^\s)]+\))/g;
+
+export type Span = { kind: "text" | "code" | "bold" | "italic"; text: string } | { kind: "link"; text: string; href: string };
+
+/** Splits a line into its marked parts. Only http(s) links are ever made clickable. */
+export function parseInline(text: string): Span[] {
+  return text.split(INLINE).filter((part) => part !== "").map((part): Span => {
+    if (part.length > 2 && part.startsWith("`") && part.endsWith("`")) return { kind: "code", text: part.slice(1, -1) };
+    if (part.length > 4 && part.startsWith("**") && part.endsWith("**")) return { kind: "bold", text: part.slice(2, -2) };
+    if (part.length > 2 && part.startsWith("*") && part.endsWith("*")) return { kind: "italic", text: part.slice(1, -1) };
+    const link = /^\[(.+)\]\((https?:\/\/[^\s)]+)\)$/.exec(part);
+    if (link !== null) return { kind: "link", text: link[1].replace(/^\[(.+)\]$/, "$1"), href: link[2] };
+    return { kind: "text", text: part };
+  });
+}
+
+/** One line of text with its marks, for messages that are not whole documents. */
+export function Inline({ text }: { text: string }) {
+  return <>{inline(text, "line")}</>;
+}
+
+/** Marked parts as elements. Their text is escaped by React. */
 function inline(text: string, keyPrefix: string) {
-  return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, index) => {
+  return parseInline(text).map((span, index) => {
     const key = `${keyPrefix}-${index}`;
-    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
-      return (
-        <strong key={key} className="font-semibold text-hud-text">
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
-      return (
-        <code key={key} className="rounded bg-hud-bg px-1 py-0.5 font-mono text-[0.85em]">
-          {part.slice(1, -1)}
-        </code>
-      );
-    }
-    return <span key={key}>{part}</span>;
+    if (span.kind === "bold") return <strong key={key} className="font-semibold text-hud-text">{span.text}</strong>;
+    if (span.kind === "italic") return <em key={key}>{span.text}</em>;
+    if (span.kind === "code") return <code key={key} className="rounded bg-hud-bg px-1 py-0.5 font-mono text-[0.85em]">{span.text}</code>;
+    if (span.kind === "link") return <a key={key} href={span.href} target="_blank" rel="noreferrer noopener" className="text-hud-accent underline decoration-1 underline-offset-2">{span.text}</a>;
+    return <span key={key}>{span.text}</span>;
   });
 }
 
@@ -111,11 +122,11 @@ export function Markdown({ content }: { content: string }) {
                 className="overflow-x-auto rounded-md border border-hud-border bg-hud-bg px-4 py-3"
               >
                 {block.language !== "" && (
-                  <span className="mb-2 block font-mono text-[10px] uppercase tracking-widest text-hud-muted">
+                  <span className="mb-2 block text-xs text-hud-muted">
                     {block.language}
                   </span>
                 )}
-                <code className="font-mono text-xs text-hud-text">{block.code}</code>
+                <code className="text-xs text-hud-text">{block.code}</code>
               </pre>
             );
 

@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { DashboardProvider } from "@/components/dashboard-context";
-import { StatusBar } from "@/components/status-bar";
+import { PageHeader } from "@/components/page-header";
 import { getDashboard, getHealth, getWorkflows } from "@/lib/api";
 
 import { WorkflowsView } from "./workflows-view";
@@ -21,11 +21,9 @@ export default async function WorkflowsPage() {
 
   return (
     <DashboardProvider health={health} user={dashboard.user}>
-      <main className="flex h-screen flex-col">
-        <StatusBar />
-        <div className="flex-1 overflow-y-auto p-4 lg:p-6">
-          <WorkflowsView workflows={workflows} />
-        </div>
+      <main className="mx-auto max-w-5xl p-6">
+        <PageHeader title="Workflows" />
+        <WorkflowsView workflows={workflows} />
       </main>
     </DashboardProvider>
   );
@@ -34,7 +32,7 @@ export default async function WorkflowsPage() {
 function BackendUnavailable({ health }: { health: { status: string } | null }) {
   return (
     <main className="flex h-screen flex-col items-center justify-center gap-4 text-center">
-      <span className="font-mono text-2xl tracking-[0.3em] text-hud-accent">RAY</span>
+      <span className="wordmark">Ray</span>
       <p className="text-hud-text">Ray&apos;s backend is not reachable.</p>
       <p className="text-xs text-hud-muted">
         {health === null

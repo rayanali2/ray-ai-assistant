@@ -6,6 +6,7 @@ import {
   readEventStream,
   sendMessage,
   type Modality,
+  type ProviderPhase,
   type StreamEvent,
   type TraceStage,
 } from "@/lib/chat";
@@ -28,6 +29,16 @@ export interface ChatMessage {
   durationMs?: number;
   error?: string;
   retryable?: boolean;
+  /** How the question was asked. A spoken question gets a spoken answer. */
+  modality?: Modality;
+}
+
+/** What one provider did during the current turn, as it reported it. */
+export interface ProviderActivity {
+  label: string;
+  phase: ProviderPhase;
+  purpose: "agent" | "router" | "delegate";
+  detail: string;
 }
 
 interface State {
@@ -44,6 +55,12 @@ interface State {
   pendingId: string | null;
   /** The turn that just finished, so voice output speaks each answer exactly once. */
   lastCompleted: ChatMessage | null;
+  /** Providers this turn has used, by name. Kept after it ends, until the next one. */
+  activity: Record<string, ProviderActivity>;
+  /** The tool running right now. */
+  tool: string | null;
+  /** Titles of the notes this turn read. */
+  notes: string[];
 }
 
 export type ChatAction = Action;
@@ -53,7 +70,6 @@ type Action =
   | { type: "stream"; event: StreamEvent; turnId: string }
   | { type: "failed"; message: string; turnId: string }
   | { type: "dropFailed" }
-  | { type: "voiceTurn"; message: string; response: { content: string; speechText?: string } }
   | { type: "reset" };
 
 export const EMPTY_CHAT: ChatState = {
@@ -62,6 +78,9 @@ export const EMPTY_CHAT: ChatState = {
   sending: false,
   pendingId: null,
   lastCompleted: null,
+  activity: {},
+  tool: null,
+  notes: [],
 };
 
 export type ChatState = State;
@@ -76,6 +95,9 @@ export function chatReducer(state: State, action: Action): State {
         sending: true,
         pendingId,
         lastCompleted: null,
+        activity: {},
+        tool: null,
+        notes: [],
         messages: [
           // An abandoned turn stops streaming; its caret would otherwise blink forever.
           ...state.messages.map((message) =>
@@ -87,7 +109,14 @@ export function chatReducer(state: State, action: Action): State {
             content: action.message,
             trace: [],
           },
-          { id: pendingId, role: "assistant", content: "", trace: [], streaming: true },
+          {
+            id: pendingId,
+            role: "assistant",
+            content: "",
+            trace: [],
+            streaming: true,
+            modality: action.modality,
+          },
         ],
       };
     }
@@ -103,6 +132,7 @@ export function chatReducer(state: State, action: Action): State {
         ...patchPending(state, { streaming: false, error: action.message }),
         sending: false,
         pendingId: null,
+        tool: null,
       };
 
     case "dropFailed": {
@@ -114,38 +144,8 @@ export function chatReducer(state: State, action: Action): State {
       return { ...state, messages: state.messages.slice(0, from), pendingId: null };
     }
 
-    case "voiceTurn": {
-      const userId = `user-voice-${Date.now()}`;
-      const assistantId = `assistant-voice-${Date.now()}`;
-      const completed: ChatMessage = {
-        id: assistantId,
-        role: "assistant",
-        content: action.response.content,
-        speechText: action.response.speechText ?? action.response.content,
-        agentName: "executive",
-        trace: [],
-      };
-      return {
-        ...state,
-        sending: false,
-        pendingId: null,
-        lastCompleted: completed,
-        messages: [
-          ...state.messages,
-          { id: userId, role: "user", content: action.message, trace: [] },
-          completed,
-        ],
-      };
-    }
-
     case "reset":
-      return {
-        conversationId: null,
-        messages: [],
-        sending: false,
-        pendingId: null,
-        lastCompleted: null,
-      };
+      return EMPTY_CHAT;
   }
 }
 
@@ -168,17 +168,35 @@ function applyEvent(state: State, event: StreamEvent): State {
       return patchPending(state, { content: pending.content + event.text });
 
     case "trace":
-      return patchPending(state, {
-        trace: [...pending.trace, { stage: event.stage, detail: event.detail }],
-      });
+      return {
+        ...patchPending(state, {
+          trace: [...pending.trace, { stage: event.stage, detail: event.detail }],
+        }),
+        notes:
+          event.stage === "notes" && Array.isArray(event.detail.sources)
+            ? event.detail.sources.map(String)
+            : state.notes,
+      };
 
     case "tool":
-      return patchPending(state, {
-        trace: [...pending.trace, { stage: "tool", detail: { tool: event.tool } }],
-      });
+      // The trace carries the tool once it has finished, with its result.
+      return { ...state, tool: event.status === "running" ? event.tool : null };
+
+    case "provider":
+      return {
+        ...state,
+        activity: {
+          ...state.activity,
+          [event.provider]: {
+            label: event.label,
+            phase: event.status,
+            purpose: event.purpose,
+            detail: event.detail,
+          },
+        },
+      };
 
     case "approval":
-      // Phase 5 renders an approval card; until then, record that it happened.
       return patchPending(state, {
         trace: [...pending.trace, { stage: "tool", detail: { tool: event.tool } }],
       });
@@ -192,6 +210,7 @@ function applyEvent(state: State, event: StreamEvent): State {
         }),
         sending: false,
         pendingId: null,
+        tool: null,
       };
 
     case "done": {
@@ -204,9 +223,11 @@ function applyEvent(state: State, event: StreamEvent): State {
         durationMs: event.duration_ms,
       };
       return {
+        ...state,
         conversationId: event.conversation_id,
         sending: false,
         pendingId: null,
+        tool: null,
         lastCompleted: completed,
         messages: state.messages.map((message) =>
           message.id === state.pendingId ? completed : message,
@@ -218,21 +239,23 @@ function applyEvent(state: State, event: StreamEvent): State {
 
 export function useChat(initial?: { conversationId: string | null; messages: ChatMessage[] }) {
   const [state, dispatch] = useReducer(chatReducer, {
+    ...EMPTY_CHAT,
     conversationId: initial?.conversationId ?? null,
     messages: initial?.messages ?? [],
-    sending: false,
-    pendingId: null,
-    lastCompleted: null,
   });
 
   const abortRef = useRef<AbortController | null>(null);
   const turnRef = useRef(0);
-  const lastSentRef = useRef<{ message: string; modality: Modality } | null>(null);
+  const lastSentRef = useRef<Parameters<typeof send> | null>(null);
   // Read inside `send` so a stale closure cannot post to the wrong conversation.
   const conversationRef = useRef(state.conversationId);
   conversationRef.current = state.conversationId;
 
-  const send = useCallback(async (message: string, modality: Modality = "text") => {
+  const send = useCallback(async (
+    message: string,
+    modality: Modality = "text",
+    provider: string | null = null,
+  ): Promise<void> => {
     const text = message.trim();
     if (text === "") return;
 
@@ -243,7 +266,7 @@ export function useChat(initial?: { conversationId: string | null; messages: Cha
     turnRef.current += 1;
     const turn = turnRef.current;
     const turnId = `assistant-${turn}`;
-    lastSentRef.current = { message: text, modality };
+    lastSentRef.current = [text, modality, provider];
 
     dispatch({ type: "send", message: text, modality, turn });
 
@@ -255,6 +278,7 @@ export function useChat(initial?: { conversationId: string | null; messages: Cha
         // A voice question gets a spoken answer: the prompt differs, not just the
         // rendering (ADR-0009).
         outputModality: modality,
+        provider,
         signal: controller.signal,
       });
       for await (const event of readEventStream(body, controller.signal)) {
@@ -274,7 +298,7 @@ export function useChat(initial?: { conversationId: string | null; messages: Cha
     const last = lastSentRef.current;
     if (last === null) return;
     dispatch({ type: "dropFailed" });
-    void send(last.message, last.modality);
+    void send(...last);
   }, [send]);
 
   const reset = useCallback(() => {
@@ -282,12 +306,25 @@ export function useChat(initial?: { conversationId: string | null; messages: Cha
     dispatch({ type: "reset" });
   }, []);
 
-  const appendVoiceResponse = useCallback(
-    (message: string, content: string, speechText?: string) => {
-      dispatch({ type: "voiceTurn", message, response: { content, speechText } });
-    },
-    [],
-  );
+  /**
+   * A turn the voice socket is running. It carries the same events as the typed path,
+   * so everything on screen works the same way for both.
+   */
+  const beginVoiceTurn = useCallback((message: string, provider: string | null) => {
+    abortRef.current?.abort();
+    lastSentRef.current = [message, "voice", provider];
+    turnRef.current += 1;
+    dispatch({ type: "send", message, modality: "voice", turn: turnRef.current });
+  }, []);
 
-  return { ...state, send, retry, reset, appendVoiceResponse };
+  const receiveVoiceEvent = useCallback((event: StreamEvent) => {
+    dispatch({ type: "stream", event, turnId: `assistant-${turnRef.current}` });
+  }, []);
+
+  const cancel = useCallback(() => {
+    abortRef.current?.abort();
+    dispatch({ type: "failed", message: "Stopped.", turnId: `assistant-${turnRef.current}` });
+  }, []);
+
+  return { ...state, send, retry, reset, cancel, beginVoiceTurn, receiveVoiceEvent };
 }

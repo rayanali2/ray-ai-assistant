@@ -1,19 +1,19 @@
-# Ray — Personal AI Assistant
+# Ray, a personal AI assistant
 
-Ray is a personal, Jarvis-inspired AI assistant: a single conversational surface backed
-by persistent memory, specialized agents, and tools that reach into the systems its user
-already lives in — calendar, GitHub, notes, and local files.
+![Ray's main screen: a glowing brain with each connected AI account in orbit around it](docs/images/ray.jpg)
 
-Ray is built for one person and runs locally. Ollama can run without a hosted-model
-bill; cloud free tiers and subscription CLIs have their own limits and costs.
+Ray is one voice assistant for every AI account you already have. Ask it something and it
+answers, hands the work to Claude, ChatGPT, Grok, Devin or Gemini, or asks several at
+once. It knows your tasks, calendar, memories and Obsidian notes, and it shows who
+answered and what that used.
 
-> **Status:** unsigned Electron Mac app (release **v0.2.1**), local bootstrap,
-> subscription CLI providers, Google Calendar/Notion, and Gemini quota-aware fallback
-> are on `main`. The app manages a separate checkout; it does not bundle Docker or
-> the backend runtime. Browser wake word and optional local push-to-talk are available;
-> continuous local wake-word capture in the HUD remains future work.
-> See the [roadmap](docs/10%20Development%20Roadmap.md) and
-> [`/docs/adr`](docs/adr/) for details.
+It is built for one person and runs on your own computer. It uses the sign-ins and plans
+you already have, and their limits still apply.
+
+> **Where it stands:** the Mac app is unsigned and manages a separate checkout. Docker is
+> required. In the app, voice is push-to-talk through local speech models. See the
+> [changelog](CHANGELOG.md), the [roadmap](docs/10%20Development%20Roadmap.md) and the
+> [decision records](docs/adr/).
 
 ---
 
@@ -21,7 +21,10 @@ bill; cloud free tiers and subscription CLIs have their own limits and costs.
 
 | Capability | Description |
 |---|---|
-| **Conversation** | Text and voice, including wake-word activation ("Ray") |
+| **Conversation** | Voice first, with typing always available |
+| **Delegation** | Asks the AI account you name, or picks one. Can ask several at once and hand coding work over on a separate branch |
+| **Second brain** | Searches your Obsidian vault on this machine and sends only the few matching lines |
+| **Usage** | Records calls and tokens, and shows the allowance left where an account reports it |
 | **Memory** | Remembers projects, goals, preferences, and learning progress, and uses them automatically |
 | **Planning** | Tasks, deadlines, priorities, scheduling, and time blocking |
 | **Coding mentorship** | Understands active projects and teaches rather than replacing the user's work |
@@ -39,13 +42,14 @@ bill; cloud free tiers and subscription CLIs have their own limits and costs.
 ```
         Voice / Text
              │
-   Next.js dashboard (HUD)
+   Next.js, one screen
              │  REST + SSE
        FastAPI backend
              │
           Ray Core            context assembly, orchestration, trace
              │
-      Executive Agent         routes to one specialist by default
+      Executive Agent         answers, or hands over
+             ├── AI accounts  Claude, ChatGPT, Grok, Devin, Gemini, Antigravity, Ollama
              │
   ┌──────────┼──────────┼──────────┬──────────┬──────────┬──────────┐
 Planning  Coding  Learning  Research  Fitness  Content  Finance  (code modules)
@@ -72,59 +76,84 @@ CI:
 |---|---|---|
 | Backend | Python 3.12, FastAPI, SQLAlchemy 2.0, Alembic | Best AI ecosystem; async suits streaming and tool calls ([ADR-0012](docs/adr/0012-backend-stack.md)) |
 | Database | PostgreSQL 16 + pgvector | One store for relational data *and* semantic memory ([ADR-0002](docs/adr/0002-postgres-pgvector.md)) |
-| LLM | Gemini, Ollama, official Claude/Codex CLIs, mock | Ordered fallback; Groq is not implemented ([ADR-0001](docs/adr/0001-llm-provider-abstraction.md), [ADR-0019](docs/adr/0019-subscription-cli-providers.md)) |
+| AI accounts | The official Claude, Codex, Grok, Devin and Antigravity programs, the Gemini API, Ollama | Your own sign-ins, no extracted credentials ([ADR-0019](docs/adr/0019-subscription-cli-providers.md), [ADR-0023](docs/adr/0023-orchestrating-real-ai-accounts.md)) |
 | Embeddings | Local `sentence-transformers` (`all-MiniLM-L6-v2`), with a dependency-free hashing backend | Free, fast, and the memory corpus never leaves the machine ([ADR-0003](docs/adr/0003-local-embeddings.md), [ADR-0016](docs/adr/0016-embedding-backend-fallback.md)) |
-| Frontend | Next.js 15, React 19, TypeScript, Tailwind v4, shadcn/ui | Bespoke HUD without fighting a theme ([ADR-0011](docs/adr/0011-frontend-stack.md)) |
+| Frontend | Next.js 15, React 19, TypeScript, Tailwind v4, WebGL2 | The brain is drawn directly on the GPU, with no 3D library ([ADR-0011](docs/adr/0011-frontend-stack.md)) |
 | Streaming | Server-Sent Events | One-directional flow; plain HTTP, reuses existing auth ([ADR-0007](docs/adr/0007-sse-streaming.md)) |
-| Voice | openWakeWord, faster-whisper, Piper — all local | Voice-first from Phase 1, free, private ([ADR-0009](docs/adr/0009-voice-first-architecture.md)) |
+| Voice | faster-whisper and Piper locally, or the browser's own speech | Voice-first from Phase 1, free, private ([ADR-0009](docs/adr/0009-voice-first-architecture.md)) |
 
 Hosted models and browser speech may send data to external services. For local-only
 generation use Ollama with no hosted fallbacks and configure local voice if needed.
 
 ---
 
-## Use your ChatGPT / Claude subscription
+## Connect your AI accounts
 
-For personal use with an eligible ChatGPT Plus or Claude Pro subscription, install
-the official CLIs and sign in on the machine running Ray:
+Install the official program for each account you want and sign in once. Ray finds them.
 
-```sh
-npm install -g @anthropic-ai/claude-code @openai/codex
-claude                 # complete Claude Code sign-in interactively
-codex login            # sign in with ChatGPT, not an API key
-./scripts/ray init --preset subscriptions  # fresh .env; see warning below for existing installs
-./scripts/ray install
-./scripts/ray start
-```
+| Account | Install | Sign in | Allowance shown | Notes |
+|---|---|---|---|---|
+| Claude | `npm i -g @anthropic-ai/claude-code` | `claude auth login` | Read from Claude | Can work in projects |
+| ChatGPT | `npm i -g @openai/codex` | `codex login` | Read from Codex | Can work in projects |
+| Grok | Grok Build (`grok`) | `grok login` | Enter it yourself | Searches the web and X |
+| Devin | Devin CLI (`devin`) | `devin auth login` | Enter it yourself | Reports no token counts |
+| Gemini | None | `RAY_GEMINI_API_KEY` in `.env` | Enter it yourself | An API key is separate from Google AI Pro |
+| Antigravity | `brew install --cask antigravity-cli` | `agy login` | Read from Antigravity | Gemini Neon, on a Google AI Pro plan. Say "Ask Neon" |
+| Ollama | [ollama.com](https://ollama.com) | None | None | Runs on this computer |
 
-Subscriptions do not include API keys. CLI access depends on your plan, vendor
-terms and usage limits; Ray does not bypass those limits. No login is performed by
-Ray. `./scripts/ray doctor` reports optional CLI installation/login status.
+An account reads **Connected** only after a real request to it has succeeded. Before that
+it says "Signed in, not tested yet". Click its symbol beside the brain and press **Test** to check one.
 
-`init` refuses an existing configured `.env` unless `--force` is passed. **Back it up
-privately first:** `--force` replaces configuration (including the API token), preserving
-only the Gemini key. Restart services afterward. For a desktop-managed checkout,
-editing provider settings in the existing `.env` is safer than replacing it.
+A subscription is not API credit. Ray uses each vendor's own program, never reads its
+stored credentials, and does not get around its limits.
 
-The subscriptions preset uses Gemini when a Gemini key is already present, otherwise Claude Code,
-then tries `claude_cli,codex_cli,ollama` with mock always last. Override
-`RAY_LLM_PROVIDER` / `RAY_LLM_ROUTER_PROVIDER` to select either CLI directly.
-Optional settings: `RAY_CLAUDE_CLI_MODEL`, `RAY_CODEX_CLI_MODEL`,
-`RAY_CLAUDE_CLI_BINARY=claude`, `RAY_CODEX_CLI_BINARY=codex`,
-`RAY_CLI_TIMEOUT_SECONDS=120`. Exported environment variables override `.env`.
+### Asking a particular one
 
-CLI providers do not support Ray function/tool calling: specialists can answer in
-prose but cannot execute Ray tools through these models. Claude tools are disabled;
-Codex is read-only in a temporary directory (not a filesystem privacy boundary).
-Codex streams completed message items, not individual tokens. Failures before the
-first output fall through to the next provider; later failures end the stream.
+* Say its name: "Ask Grok what happened today", "Claude, read this", "Ask Claude and
+  ChatGPT which is better".
+* Or click its symbol on the ring. It then gets your questions until you close it. A name
+  in the sentence still wins.
+
+An account you named is never replaced. If it fails, Ray says so. If you named nobody and
+the first account fails, the next one answers and the screen shows both.
+
+### Working on your code
+
+Set `RAY_PROJECT_ROOTS` to the folders that hold your git repositories, then ask "have
+Codex fix the failing test in my-project". Ray shows the project and the exact task and
+waits for you. Claude or ChatGPT then works in a separate copy of your last commit, and
+its changes are left on a new `ray/…` branch for you to read. Ray never merges. Reading a
+project needs no approval.
+
+### Your notes
+
+Set `RAY_OBSIDIAN_VAULT` to your vault. Ray searches it on this computer and adds a section
+to a question only when it clearly matches, up to `RAY_OBSIDIAN_CONTEXT_CHARS` (1,600
+characters). Anything shaped like a credential is removed. The answer lists the notes it
+used. Those lines do go to the account that answers.
+
+### Usage and limits
+
+The **Usage** button shows calls and tokens for the last week by account, and the
+allowance left with its reset time. Figures are either read from the account, entered by
+you, or missing, and each is labelled. Ray does not estimate. Its totals cover what went
+through Ray, not what you used elsewhere.
+
+To spend less, Ray uses each account's lighter settings for conversation, makes no
+separate routing call, and skips an account whose allowance is used up.
+
+### Choosing the order
+
+`RAY_LLM_PROVIDER` answers first, then `RAY_LLM_FALLBACK_PROVIDER`, then every other
+signed-in account. Set `RAY_ORCHESTRATION=fixed` to use only the first two. With nothing
+connected, Ray says it cannot answer. It does not make up replies.
 
 ## Quickstart
 
 **Mac users:** [download the v0.2.1 DMG](https://github.com/rayanali2/ray-ai-assistant/releases/tag/v0.2.1)
 → install/open **Docker Desktop** and finish its setup → drag Ray to Applications
 → open Ray → **Install Ray**. No Homebrew is required. Read the unsigned-app and
-model-setup notes below; without a key, signed-in CLI or local model, replies are mock.
+model-setup notes below. Ray needs a key, a signed-in account or a local model to answer.
 
 ### Terminal quickstart (macOS / Linux)
 
@@ -153,8 +182,8 @@ One-line installer (macOS / Linux):
 curl -fsSL https://raw.githubusercontent.com/rayanali2/ray-ai-assistant/main/scripts/install.sh | bash
 ```
 
-Open http://localhost:3000 and the dashboard shows the seeded project, tasks, schedule,
-memories, agents, and workflows. Control the running services with `status`, `stop`, and `logs`.
+Open http://localhost:3000. Tasks, memory, workflows and settings are in the menu at the
+top right. `start` also updates the database to match the version you are running. Control the running services with `status`, `stop`, and `logs`.
 Run `./scripts/ray doctor` to verify your local setup.
 
 ### Install the Mac app
@@ -166,10 +195,12 @@ Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and fi
 its first-run setup before clicking **Install Ray**. Docker is not bundled.
 
 The app is currently unsigned: right-click → **Open** on first launch. If macOS
-still quarantines the downloaded app, after verifying its source run:
+says it is blocked or **damaged**, check that you downloaded it from this repository,
+then run:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/Ray.app
+codesign --force --deep --sign - /Applications/Ray.app
 ```
 
 Click **Install Ray** to bootstrap without Homebrew or terminal commands. Ray
@@ -192,14 +223,14 @@ the installer privately and saved only in the checkout's gitignored `.env` (owne
 permissions), never in desktop config or logs. Selection order for a fresh install:
 Gemini key → signed-in Claude/Codex CLI → local Ollama. Only installed **and logged-in**
 CLIs are selected. With neither a key, a signed-in CLI nor a running Ollama/model,
-Ray explicitly warns that responses are canned; add a key later through
+Ray cannot answer and says so; add a key later through
 **Preferences → Save key and restart**, or install Ollama and pull `llama3.2`.
-The HUD shows the last answering provider and warns when mock fallback is used.
+The answer shows which account gave it.
 No cloud account, subscription login or Ollama model is created automatically.
 
 To use an existing subscription, install/sign in to the official `claude` or
 `codex` CLI and use `./scripts/ray init --preset subscriptions` **before** creating
-`.env`, or follow the existing-install warning in the subscription section above.
+`.env`. On an existing install, edit `.env` instead: `init --force` replaces it.
 For Claude-first with Gemini fallback, edit the existing `.env` as shown under
 [Gemini quota](#gemini-quota-and-model-fallback), then restart services from the tray.
 
@@ -249,9 +280,8 @@ Run these from the checkout containing `scripts/ray`:
   `xattr` command above. Signing/notarization are not implemented.
 * Install/start fails: complete Docker/Command Line Tools setup, then Retry; use
   tray **Run doctor** / **Open logs folder**. Do not paste keys into logs or tickets.
-* Canned replies: check MODEL in telemetry. A configured key can still be quota
-  exhausted (for example Gemini's 20/day tier); see the reset notice, configure a
-  subscription/local fallback, or wait. A healthy backend does not prove a live LLM.
+* No answer: click the account's symbol and press **Test**. It makes one real request
+  and shows the reason if that fails.
 * Local voice cannot decode a browser recording: install ffmpeg on the service PATH,
   install optional voice models/dependencies, then restart. See local voice below.
 
@@ -263,7 +293,7 @@ The `.app` wrapper is built after you have run the terminal quickstart once:
 ./scripts/build-macos-app.sh     # copies macos/Ray.app to /Applications
 ```
 
-Run it from Launchpad or Finder; it starts the backend and opens the HUD. `Ray.app`
+Run it from Launchpad or Finder; it starts the backend and opens Ray. `Ray.app`
 wraps `./scripts/ray start` and references this checkout, so keep the repo in place
 or rebuild the app after moving it. If you have not run `./scripts/ray install` yet,
 the app will fail to start because dependencies and the database are not initialized.
@@ -274,40 +304,19 @@ the app will fail to start because dependencies and the database are not initial
 ./scripts/build-linux-desktop.sh
 ```
 
-### Choosing a model
-
-Ray can run with **no** model configured — it answers from a labelled `mock` provider that
-tells you what to set (ADR-0015). To get real answers, pick either end of the chain:
-
-```bash
-# Hosted, best quality, free tier. Key from https://aistudio.google.com/apikey
-RAY_GEMINI_API_KEY=…
-
-# Or fully local, nothing leaves the machine:
-#   ollama pull llama3.2
-RAY_LLM_PROVIDER=ollama
-```
-
-The chain is `RAY_LLM_PROVIDER → RAY_LLM_FALLBACK_PROVIDER → mock`, tried in order. A
-rate limit, an outage, a missing key, or a model that has not been pulled moves to the
-next link and records the degradation in the response trace, so a failing provider
-degrades Ray rather than breaking it. `GET /chat/providers` shows the resolved chain and
-why anything in it is unusable.
-
-Adding a provider is one file in `backend/ray/llm/providers/` plus an environment
-variable; `lint-imports` enforces that no vendor SDK is imported outside `ray/llm/`.
-
 ### Talking to Ray
 
-Type in the composer, or use voice: **⏺ push-to-talk** for one request, or arm the wake
-word and say *"Ray, …"*. Spoken replies are off by default (🔇) because they should be a
-choice, and when on, Ray speaks a variant of the answer written to be *heard* — no code
-blocks, no markdown.
+Press the microphone (or **Cmd+Shift+Space** in the Mac app) and speak. Ray notices when
+you stop. The brain shows what is happening: green and moving with your voice while it
+listens, pulses along the line to whichever account is working, and movement with each
+word while it speaks. It turns amber when something needs your approval.
 
-Voice needs a Chromium-based browser and a microphone permission granted from a click;
-`browser` speech recognition sends the audio to Google, which is why the control names
-the active backend (`docs/12`). Everything works without a microphone — voice is an
-input, not a requirement.
+Spoken questions get spoken answers. The speaker button turns that off. Press the
+microphone or Escape to interrupt. Press any letter to type instead.
+
+Browser speech needs a Chromium browser and, in Chrome, sends audio to Google. The Mac app
+cannot use it, so **set up local voice for the Mac app**, as below. Nothing leaves your computer with
+local voice except the words you said, which go to the account that answers.
 
 #### Running voice locally (no cloud STT/TTS)
 
@@ -333,21 +342,21 @@ Then set in `.env`:
 ```bash
 RAY_STT_BACKEND=local
 RAY_TTS_BACKEND=local
-RAY_WAKE_WORD_ENABLED=true
+RAY_STT_MODEL=small.en    # English. base is a second faster and mishears more
 ```
 
 `download_voice_models.py` fetches a small Piper voice model and pre-loads the Whisper
 `tiny` model so first use is fast. Server-side wake word works without `openwakeword`:
 the backend has a faster-whisper keyword spotter when no dedicated `.tflite` model
-is installed. However, the HUD's local MediaRecorder path is currently push-to-talk;
+is installed. However, Ray's own screen is push-to-talk with local voice;
 it does not continuously upload local wake-word audio. Browser wake mode uses Web
 Speech recognition and may send audio to the browser vendor before activation.
 `RAY_WAKE_WORD_MODEL` can select a real openWakeWord model for clients that stream
 continuous audio to the local backend.
 
-Under each answer, the collapsed trace line shows what actually happened: which agent
-answered, which provider was used, how many memories were retrieved, and whether a
-fallback kicked in. Every line is recorded by the code that ran the step, so it cannot
+In **Conversation**, each answer can be opened to show what actually happened: which
+account answered, which notes and memories were used, and whether another account failed
+first. Every line is recorded by the code that ran the step, so it cannot
 be a story the model told.
 
 ### What Ray remembers
@@ -356,7 +365,7 @@ Ray learns from a conversation *after* it answers, so remembering never costs la
 and it stores a fact only if it is durable and would change a future answer. Saying
 **"Ray, remember that…"** stores something verbatim, no judgement applied.
 
-Everything Ray knows is at **`/memory`** (the HUD's Memory panel links to it): search it
+Everything Ray knows is under **Memory** in the menu: search it
 by keyword or semantically with the retrieval scores shown, edit or delete any row, see
 where each memory came from and how often it has been used, and switch whole categories
 off. Disabling a category stops both retrieval and future writes without deleting
@@ -382,14 +391,12 @@ limits default to 60 seconds. Cooldowns are in memory and reset on backend resta
 `RAY_GEMINI_FALLBACK_MODELS=gemini-flash-lite-latest` is an ordered, comma-separated
 list of cheaper Gemini models tried **only on quota exhaustion**, before leaving
 Gemini for `RAY_LLM_FALLBACK_PROVIDER`. Set it to an empty value to disable this
-extra attempt. Flash Lite is an alias like `gemini-flash-latest`; availability and
+extra attempt. An overloaded model is rested for 5, then 15, then 60 minutes. Flash Lite is an alias like `gemini-flash-latest`; availability and
 higher quotas are not guaranteed for every project. Each model has its own
 cooldown, and the primary is tried again after its cooldown expires. Once streamed
 text has been emitted, Ray never switches models/providers mid-answer.
 
-Health diagnostics (`gemini_quota`) and HUD telemetry show the quota/reset reason.
-If no live provider can answer, the mock reply explicitly includes that reason;
-expanded traces attribute the answer to the provider that actually answered.
+Health diagnostics (`gemini_quota`) and the Usage screen show the quota/reset reason.
 
 **Subscription users:** prefer the authenticated official Claude CLI as primary,
 with Gemini as a fallback, rather than spending the free Gemini quota on every turn:
@@ -416,12 +423,12 @@ even if a tool has an "always allow" permission.
    enable **Google Calendar API**, and configure the OAuth consent screen: choose
    **External**, add yourself as a **test user** while the app is in testing.
 2. Create an OAuth client ID of type **Desktop app**. Set these values in the
-   checkout's gitignored `.env` (not in the HUD's credentials-reference field):
+   checkout's gitignored `.env` (not in the credentials-reference field in Settings):
    ```dotenv
    RAY_GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
    RAY_GOOGLE_CLIENT_SECRET=your-client-secret
    ```
-3. Restart Ray, then run **`./scripts/ray connect google`**, or open HUD
+3. Restart Ray, then run **`./scripts/ray connect google`**, or open
    **Settings → Integrations → Connect Google Calendar**. Consent opens in your
    browser and redirects to `http://127.0.0.1:8000/integrations/google/callback`.
    Keep the local backend running during this step; return to Ray and refresh
@@ -430,7 +437,7 @@ even if a tool has an "always allow" permission.
 4. Ray requests only `https://www.googleapis.com/auth/calendar.events`, uses
    single-use state and PKCE, and saves refresh/access tokens in
    `~/.local/share/ray/google-calendar.json` with mode **0600** (override the data
-   directory with **`RAY_DATA_DIR`**). Tokens are not returned to the HUD or agents.
+   directory with **`RAY_DATA_DIR`**). Tokens are not returned to the browser or agents.
    Access tokens refresh automatically. Re-run the connect command if access is
    revoked; Google testing-mode refresh tokens can expire after seven days.
 
@@ -461,7 +468,7 @@ you can also disable the integration in Settings.
 
 Notion uses API version `2022-06-28`, follows pagination, and honors `Retry-After`
 on 429s with bounded retries. Long throttling reports an error rather than hanging.
-`ray doctor`, `/health` diagnostics, and HUD Settings expose local configuration
+`ray doctor`, `/health` diagnostics, and Settings expose local configuration
 status; **Check** verifies live credentials/access. No credentials are bundled.
 
 ### Health, export, and releases
@@ -482,12 +489,12 @@ curl -N -H "Authorization: Bearer $RAY_API_TOKEN" -H 'Content-Type: application/
 ### Development
 
 ```bash
-# From repo root; tests MUST use the separate ray_test database, not personal data.
+# From repo root; tests drop every table, so they refuse any database not named *_test.
 (cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy ray scripts && uv run lint-imports)
-(cd backend && RAY_DATABASE_URL=postgresql+asyncpg://ray:ray@localhost:5433/ray_test uv run pytest -q)
+(cd backend && RAY_TEST_DATABASE_URL=postgresql+asyncpg://ray:ray@localhost:5433/ray_test uv run pytest -q)
 
 # Behavioural evaluation: does memory actually change Ray's answers? (docs/15)
-(cd backend && RAY_DATABASE_URL=postgresql+asyncpg://ray:ray@localhost:5433/ray_test uv run pytest tests/eval)
+(cd backend && RAY_TEST_DATABASE_URL=postgresql+asyncpg://ray:ray@localhost:5433/ray_test uv run pytest tests/eval)
 
 # Frontend: regenerate the API types after changing a response shape
 (cd frontend && pnpm generate:api && pnpm lint && pnpm typecheck && pnpm test)
@@ -504,10 +511,10 @@ quietly.
 
 ## Privacy
 
-* Memory storage and embeddings are local. Retrieved memories and tool results can
-  enter prompts sent to the selected hosted/CLI provider, along with conversation text.
-* For local-only generation use `RAY_LLM_PROVIDER=ollama` with
-  `RAY_LLM_FALLBACK_PROVIDER=mock`; browser speech and cloud integrations are separate
+* Memory, notes and their search stay on this machine. The memories, note excerpts and tool
+  results that match a question are sent with it to the account that answers.
+* To keep everything here, use `RAY_LLM_PROVIDER=ollama`, `RAY_ORCHESTRATION=fixed` and no
+  fallback; browser speech and cloud integrations are separate
   network paths. Browser speech may send audio before wake activation; local STT/TTS
   stays on the machine.
 * The API binds to `127.0.0.1` by default. `/health` is public; Google OAuth callback

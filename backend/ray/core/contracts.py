@@ -13,7 +13,7 @@ from typing import Literal
 
 from ray.domain.enums import Modality
 
-TraceStage = Literal["routing", "memory", "agent", "tool", "compose"]
+TraceStage = Literal["routing", "memory", "notes", "provider", "agent", "tool", "compose"]
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,8 @@ class RayRequest:
     input_modality: Modality = Modality.TEXT
     output_modality: Modality = Modality.TEXT
     project_id: uuid.UUID | None = None
+    provider: str | None = None
+    """Set when the person picked who answers. That provider answers or the turn fails."""
 
 
 @dataclass

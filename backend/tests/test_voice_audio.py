@@ -8,7 +8,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from ray.config import Settings
 from ray.voice.base import VoiceError
+from ray.voice.manager import VoiceManager
 from ray.voice.providers import local
 
 
@@ -118,3 +120,19 @@ async def test_real_mediarecorder_container_decodes_to_pcm(monkeypatch, containe
         assert decoded.getsampwidth() == 2
         assert decoded.getframerate() == 16000
         assert len(decoded.readframes(16000)) > 0
+
+
+@pytest.mark.parametrize(("setting", "sent"), [(None, "en"), ("fr", "fr"), ("", None)])
+async def test_speech_is_heard_in_the_owners_language(
+    monkeypatch: pytest.MonkeyPatch, setting: str | None, sent: str | None
+) -> None:
+    """Guessing the language turned a short English question into German words."""
+    monkeypatch.delenv("RAY_STT_LANGUAGE", raising=False)
+    if setting is not None:
+        monkeypatch.setenv("RAY_STT_LANGUAGE", setting)
+    stt = VoiceManager(Settings(_env_file=None)).stt
+    model = MagicMock()
+    model.transcribe.return_value = ([], SimpleNamespace(language="en", duration=0.05))
+    stt._model = local._Lazy(lambda: model)
+    await stt.transcribe(b"\x00\x00" * 800)
+    assert model.transcribe.call_args.kwargs["language"] == sent

@@ -38,6 +38,16 @@ class AgentContext:
     tools: ToolInvoker = field(default_factory=NoTools)
     output_modality: Modality = Modality.TEXT
     project_id: uuid.UUID | None = None
+    notes: str = ""
+    """Excerpts from the person's own notes that match this question."""
+    providers: str = ""
+    """Which other AI providers can be asked, and how much allowance each has left."""
+    answering_as: str = ""
+    """The provider the person asked for by name, if they did."""
+    now: str = ""
+    """The date and time where the person is, so no model has to look it up or guess."""
+    withheld: tuple[str, ...] = ()
+    """Prefixes of tools this turn must not use."""
 
 
 @dataclass(frozen=True)

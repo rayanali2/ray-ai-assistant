@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ray.db.models import ToolInvocation, ToolPermission
+from ray.db.models import Project, Task, ToolInvocation, ToolPermission
 from ray.domain.enums import InvocationStatus, PermissionMode
 from ray.schemas import ToolInvocationRead, ToolPermissionRead
 
@@ -104,7 +104,32 @@ async def list_pending(session: AsyncSession, user_id: uuid.UUID) -> list[ToolIn
         )
         .order_by(ToolInvocation.created_at.asc())
     )
-    return [ToolInvocationRead.model_validate(i) for i in (await session.execute(stmt)).scalars()]
+    pending = [
+        ToolInvocationRead.model_validate(i) for i in (await session.execute(stmt)).scalars()
+    ]
+    for item in pending:
+        item.names = await _names(session, user_id, item.payload)
+    return pending
+
+
+async def _names(
+    session: AsyncSession, user_id: uuid.UUID, payload: dict[str, object]
+) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for key, column, model in (
+        ("task_id", Task.title, Task),
+        ("project_id", Project.name, Project),
+    ):
+        try:
+            wanted = uuid.UUID(str(payload.get(key)))
+        except ValueError:
+            continue
+        name = await session.scalar(
+            select(column).where(model.id == wanted, model.user_id == user_id)
+        )
+        if name:
+            found[key] = name
+    return found
 
 
 async def list_recent(

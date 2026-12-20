@@ -63,6 +63,11 @@ class FakeProvider(LLMProvider):
         self.calls.append(request)
         if self._fail_with is not None and self._fail_after is None:
             raise self._fail_with
+        tool = next((t for t in request.tools if t.name in self._tool_routing), None)
+        if tool is not None:
+            call = ToolCall(name=tool.name, arguments=self._tool_routing[tool.name])
+            yield Chunk(is_final=True, tool_calls=(call,))
+            return
         for index, text in enumerate(self._chunks):
             if self._fail_with is not None and index == self._fail_after:
                 raise self._fail_with

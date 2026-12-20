@@ -16,6 +16,7 @@ from ray.llm.base import (
 )
 from ray.llm.providers.ollama import OllamaProvider
 from ray.llm.registry import ProviderRegistry
+from tests.fakes import FakeProvider
 
 REQUEST = CompletionRequest(messages=[LLMMessage(role="user", content="hi")], system="You are Ray.")
 
@@ -128,13 +129,14 @@ async def test_ollama_stream_falls_back_before_first_chunk(failure):
             return httpx.Response(200, stream=OllamaStream(b"", fail=True))
         return httpx.Response(failure, stream=OllamaStream(b'{"error":"unavailable"}'))
 
-    registry = ProviderRegistry(Settings(llm_provider="ollama", llm_fallback_provider="mock"))
+    registry = ProviderRegistry(Settings(llm_provider="ollama", llm_fallback_provider="claude_cli"))
     registry.register("ollama", _provider(handler))
+    registry.register("claude_cli", FakeProvider(["from claude"], name="claude_cli"))
     degradations = []
     try:
         chunks = [chunk async for chunk in registry.stream(REQUEST, on_degrade=degradations.append)]
-        assert "mock provider" in "".join(chunk.text for chunk in chunks)
-        assert registry.active_provider == "mock"
+        assert "".join(chunk.text for chunk in chunks) == "from claude"
+        assert registry.active_provider == "claude_cli"
         assert [event.failed_provider for event in degradations] == ["ollama"]
     finally:
         await registry.aclose()
@@ -146,7 +148,7 @@ async def test_ollama_stream_failure_after_text_does_not_fall_back():
             200, stream=OllamaStream(b'{"message":{"content":"visible"}}\n', fail=True)
         )
 
-    registry = ProviderRegistry(Settings(llm_provider="ollama", llm_fallback_provider="mock"))
+    registry = ProviderRegistry(Settings(llm_provider="ollama", llm_fallback_provider="claude_cli"))
     registry.register("ollama", _provider(handler))
     seen = []
     degradations = []

@@ -86,7 +86,7 @@ def test_subscriptions_preset(tmp_path, monkeypatch, has_key):
     launcher["_init"](argparse.Namespace(preset="subscriptions", name="Test", force=False))
     env = launcher["_read_env"]()
     assert env["RAY_LLM_PROVIDER"] == ("gemini" if has_key else "claude_cli")
-    assert env["RAY_LLM_FALLBACK_PROVIDER"] == "claude_cli,codex_cli,ollama"
+    assert env["RAY_LLM_FALLBACK_PROVIDER"] == "codex_cli,ollama"
 
 
 @pytest.mark.parametrize("installed", [False, True])

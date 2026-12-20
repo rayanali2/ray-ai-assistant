@@ -84,7 +84,7 @@ export default function TasksPage() {
           : status === "in_progress"
             ? "text-hud-warn"
             : "text-hud-muted";
-    return <span className={`font-mono text-[10px] uppercase ${color}`}>{status}</span>;
+    return <span className={`text-xs ${color}`}>{status}</span>;
   };
 
   const priorityColor = (priority: TaskPriority) => {
@@ -159,7 +159,7 @@ export default function TasksPage() {
             <select
               value={filterProject}
               onChange={(e) => setFilterProject(e.target.value)}
-              className="rounded-md border border-hud-border bg-hud-panel px-2 py-1 text-[10px] text-hud-text"
+              className="rounded-md border border-hud-border bg-hud-panel px-2 py-1 text-xs text-hud-text"
             >
               <option value="">All projects</option>
               {projects.map((p) => (
@@ -171,7 +171,7 @@ export default function TasksPage() {
             <select
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value as TaskStatus | "")}
-              className="rounded-md border border-hud-border bg-hud-panel px-2 py-1 text-[10px] text-hud-text"
+              className="rounded-md border border-hud-border bg-hud-panel px-2 py-1 text-xs text-hud-text"
             >
               <option value="">All statuses</option>
               {TASK_STATUSES.map((s) => (
@@ -198,13 +198,13 @@ export default function TasksPage() {
                     <span className={`text-xs ${priorityColor(task.priority)}`}>●</span>
                     <span className="truncate text-sm text-hud-text">{task.title}</span>
                     {task.project_id && (
-                      <span className="font-mono text-[10px] uppercase text-hud-accent/70">
+                      <span className="text-xs text-hud-accent/70">
                         {projects.find((p) => p.id === task.project_id)?.name ?? "project"}
                       </span>
                     )}
                   </div>
                   {task.deadline && (
-                    <p className="mt-0.5 text-[11px] text-hud-muted">
+                    <p className="mt-0.5 text-xs text-hud-muted">
                       Due {new Date(task.deadline).toLocaleString()}
                     </p>
                   )}

@@ -12,6 +12,7 @@ import operator
 from collections.abc import Callable
 from zoneinfo import ZoneInfo
 
+from ray.config import get_settings
 from ray.integrations import utility as utility_adapters
 from ray.integrations.base import AdapterResult
 from ray.services import user_service
@@ -32,9 +33,9 @@ def _normalise(result: AdapterResult) -> dict[str, object]:
 
 
 async def _user_timezone(ctx: ToolContext) -> ZoneInfo:
-    """Resolve the user's timezone preference, defaulting to UTC."""
+    """Resolve the user's timezone preference, or the timezone Ray runs in."""
     user = await user_service.get_user(ctx.session, ctx.user_id)
-    tz_name = "UTC"
+    tz_name = get_settings().user_timezone
     if user and user.preferences:
         value = user.preferences.get("timezone")
         if isinstance(value, str):

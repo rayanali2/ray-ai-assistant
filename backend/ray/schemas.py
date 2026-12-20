@@ -7,7 +7,8 @@ Keeping them free of SQLAlchemy is what lets ``ray.api`` avoid importing
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -253,6 +254,8 @@ class ChatRequest(BaseModel):
     input_modality: Modality = Modality.TEXT
     output_modality: Modality = Modality.TEXT
     project_id: uuid.UUID | None = None
+    provider: str | None = Field(default=None, max_length=40)
+    """Answer with this provider and no other. If it fails, the turn fails."""
 
 
 class ConversationSummary(BaseModel):
@@ -277,6 +280,71 @@ class ProviderStatus(BaseModel):
     model: str
     configured: bool
     detail: str = ""
+
+
+class LimitRead(BaseModel):
+    key: str
+    label: str
+    used_percent: float
+    resets_at: datetime | None
+    source: Literal["reported", "manual"]
+    observed_at: datetime
+    expired: bool
+    """The window has reset since this was read, so the figure no longer applies."""
+
+
+class ProviderRead(BaseModel):
+    """One AI account Ray can call, described by what has actually happened."""
+
+    name: str
+    label: str
+    plan: str
+    good_at: str
+    connect: str
+    model: str
+    state: Literal["connected", "failing", "untested", "not_set_up"]
+    """``connected`` means its most recent real request succeeded. Nothing less does."""
+    detail: str = ""
+    last_success_at: datetime | None = None
+    projects: Literal["none", "read", "edit"]
+    reports_limits: bool
+    reports_tokens: bool
+    limits: list[LimitRead]
+    """Tightest first. Empty when the allowance is not known."""
+    allowance: str
+    """What the vendor publishes about the plan's limit, when Ray cannot read it."""
+    allowance_url: str
+
+
+class LimitWrite(BaseModel):
+    """An allowance read off the provider's own site, for one that reports nothing."""
+
+    used_percent: float = Field(ge=0, le=100)
+    resets_at: datetime | None = None
+
+
+class UsageTotals(BaseModel):
+    provider: str
+    label: str
+    calls: int
+    failed: int
+    input_tokens: int
+    cached_tokens: int
+    output_tokens: int
+    uncounted_calls: int
+    """Successful calls whose provider did not report tokens."""
+
+
+class UsageDay(BaseModel):
+    day: date
+    tokens: dict[str, int]
+    """Input plus output, by provider. Providers with no reported tokens are absent."""
+    calls: dict[str, int]
+
+
+class UsageRead(BaseModel):
+    days: list[UsageDay]
+    providers: list[UsageTotals]
 
 
 class AgentRead(BaseModel):
@@ -324,6 +392,8 @@ class ToolInvocationRead(ORMModel):
     conversation_id: uuid.UUID | None
     created_at: datetime
     decided_at: datetime | None
+    names: dict[str, str] = Field(default_factory=dict)
+    """What the ids in ``payload`` refer to. Nobody can approve a change to a UUID."""
 
 
 class ApprovalDecision(BaseModel):

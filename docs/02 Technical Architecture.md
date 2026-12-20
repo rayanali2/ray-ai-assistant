@@ -22,38 +22,34 @@ The system should remain modular and easy to modify.
 
 # High-Level Architecture
 
-Ray follows a modular agent-based architecture.
+```
+Voice / typing
+      |
+One screen (Next.js, WebGL2 core)
+      |  server-sent events, one socket for local voice
+FastAPI
+      |
+Ray Core ---- memory (Postgres + pgvector)
+      |  \--- notes (Obsidian vault, searched on this machine)
+      |
+Executive or specialist agent
+      |
+Provider registry ---- Claude, ChatGPT, Grok, Devin, Gemini, Antigravity, Ollama
+      |                        |
+Tool Manager                   usage ledger (calls, tokens, allowances)
+      |
+approval gate -> calendar, GitHub, Notion, files, coding work on its own branch
+```
 
-```
-User
- |
- | Voice / Text
- |
-Frontend Dashboard
- |
-Backend API
- |
-Ray Core
- |
-+----------------+
-| Executive Agent|
-+----------------+
- |
- +----------------+
- | Agent System   |
- +----------------+
- |
- +------------+-------------+-------------+
- |            |             |             |
-Planning   Coding      Learning     Research
-Agent      Agent       Agent        Agent
- |
-Tools
- |
-Memory System
- |
-Database
-```
+How one turn runs (ADR-0023):
+
+1. A provider named in the sentence is pinned, then one picked on screen.
+2. Memory and matching note excerpts are added. Most questions match no notes.
+3. The first available account answers. It can call Ray's tools, including asking other
+   accounts. Anything that changes state waits for approval.
+4. Every provider call emits `provider` events as it happens. The screen draws those and
+   nothing else, so a pulse on the ring is a real request.
+5. Each finished call is written to the usage ledger outside the turn.
 
 ---
 
@@ -76,27 +72,16 @@ The interface should prioritize:
 
 Required sections:
 
-### Main Chat Interface
+### Main screen
 
-Features:
-
-* text conversation
-* voice controls
-* AI responses
-* conversation history
+The core, the accounts around it, and one sentence at a time. Conversation and usage open
+over it. See `docs/09`.
 
 ---
 
-### System Dashboard
+### Tasks, workflows, memory, settings
 
-Displays:
-
-* current tasks
-* calendar events
-* projects
-* active goals
-* memory highlights
-* agent activity
+Separate pages, reached from the menu.
 
 ---
 

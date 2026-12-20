@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/integrations/google/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Google Callback */
+        get: operations["google_callback_integrations_google_callback_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/user": {
         parameters: {
             query?: never;
@@ -219,6 +236,100 @@ export interface paths {
         post?: never;
         /** Delete Conversation */
         delete: operations["delete_conversation_chat__conversation_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Providers */
+        get: operations["list_providers_providers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/providers/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Usage */
+        get: operations["read_usage_providers_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/providers/limits/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Limits
+         * @description Read the remaining allowances. This spends none of them.
+         */
+        post: operations["refresh_limits_providers_limits_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/providers/{name}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify
+         * @description Send one small real request and report what happened.
+         */
+        post: operations["verify_providers__name__verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/providers/{name}/limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Limit
+         * @description Record an allowance the person read off the provider's own site.
+         */
+        put: operations["set_limit_providers__name__limit_put"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -603,6 +714,40 @@ export interface paths {
         patch: operations["update_event_calendar_event__event_id__patch"];
         trace?: never;
     };
+    "/integrations/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Connection Statuses */
+        get: operations["connection_statuses_integrations_connections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/google/auth-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Google Auth Url */
+        get: operations["google_auth_url_integrations_google_auth_url_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/integrations": {
         parameters: {
             query?: never;
@@ -873,6 +1018,8 @@ export interface components {
             output_modality: components["schemas"]["Modality"];
             /** Project Id */
             project_id?: string | null;
+            /** Provider */
+            provider?: string | null;
         };
         /** ConversationRead */
         ConversationRead: {
@@ -1083,6 +1230,39 @@ export interface components {
          * @enum {string}
          */
         InvocationStatus: "pending_approval" | "approved" | "rejected" | "executed" | "failed";
+        /** LimitRead */
+        LimitRead: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Used Percent */
+            used_percent: number;
+            /** Resets At */
+            resets_at: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "reported" | "manual";
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            /** Expired */
+            expired: boolean;
+        };
+        /**
+         * LimitWrite
+         * @description An allowance read off the provider's own site, for one that reports nothing.
+         */
+        LimitWrite: {
+            /** Used Percent */
+            used_percent: number;
+            /** Resets At */
+            resets_at?: string | null;
+        };
         /**
          * MemoryCategory
          * @enum {string}
@@ -1292,6 +1472,51 @@ export interface components {
             repo_url?: string | null;
         };
         /**
+         * ProviderRead
+         * @description One AI account Ray can call, described by what has actually happened.
+         */
+        ProviderRead: {
+            /** Name */
+            name: string;
+            /** Label */
+            label: string;
+            /** Plan */
+            plan: string;
+            /** Good At */
+            good_at: string;
+            /** Connect */
+            connect: string;
+            /** Model */
+            model: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "connected" | "failing" | "untested" | "not_set_up";
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /** Last Success At */
+            last_success_at?: string | null;
+            /**
+             * Projects
+             * @enum {string}
+             */
+            projects: "none" | "read" | "edit";
+            /** Reports Limits */
+            reports_limits: boolean;
+            /** Reports Tokens */
+            reports_tokens: boolean;
+            /** Limits */
+            limits: components["schemas"]["LimitRead"][];
+            /** Allowance */
+            allowance: string;
+            /** Allowance Url */
+            allowance_url: string;
+        };
+        /**
          * ProviderStatus
          * @description One link in the provider chain, and why it is or is not usable.
          */
@@ -1420,6 +1645,10 @@ export interface components {
             created_at: string;
             /** Decided At */
             decided_at: string | null;
+            /** Names */
+            names?: {
+                [key: string]: string;
+            };
         };
         /** ToolPermissionRead */
         ToolPermissionRead: {
@@ -1430,6 +1659,48 @@ export interface components {
         /** ToolPermissionUpdate */
         ToolPermissionUpdate: {
             mode: components["schemas"]["PermissionMode"];
+        };
+        /** UsageDay */
+        UsageDay: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Tokens */
+            tokens: {
+                [key: string]: number;
+            };
+            /** Calls */
+            calls: {
+                [key: string]: number;
+            };
+        };
+        /** UsageRead */
+        UsageRead: {
+            /** Days */
+            days: components["schemas"]["UsageDay"][];
+            /** Providers */
+            providers: components["schemas"]["UsageTotals"][];
+        };
+        /** UsageTotals */
+        UsageTotals: {
+            /** Provider */
+            provider: string;
+            /** Label */
+            label: string;
+            /** Calls */
+            calls: number;
+            /** Failed */
+            failed: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Cached Tokens */
+            cached_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Uncounted Calls */
+            uncounted_calls: number;
         };
         /** UserRead */
         UserRead: {
@@ -1695,6 +1966,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthResponse"];
+                };
+            };
+        };
+    };
+    google_callback_integrations_google_callback_get: {
+        parameters: {
+            query?: {
+                code?: string;
+                state?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -2191,6 +2496,143 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_providers_providers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderRead"][];
+                };
+            };
+        };
+    };
+    read_usage_providers_usage_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_limits_providers_limits_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderRead"][];
+                };
+            };
+        };
+    };
+    verify_providers__name__verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_limit_providers__name__limit_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LimitWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderRead"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -2867,6 +3309,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    connection_statuses_integrations_connections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+    };
+    google_auth_url_integrations_google_auth_url_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
                 };
             };
         };

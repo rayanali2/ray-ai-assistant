@@ -43,23 +43,21 @@ DEFAULT_DB = "postgresql+asyncpg://ray:ray@localhost:5433/ray"
 PRESETS: dict[str, dict[str, str]] = {
     "subscriptions": {
         "RAY_LLM_PROVIDER": "claude_cli",
-        "RAY_LLM_FALLBACK_PROVIDER": "claude_cli,codex_cli,ollama",
+        "RAY_LLM_FALLBACK_PROVIDER": "codex_cli,ollama",
         "RAY_EMBEDDING_BACKEND": "hashing",
     },
     "local": {
         "RAY_LLM_PROVIDER": "ollama",
-        "RAY_LLM_FALLBACK_PROVIDER": "mock",
         "RAY_EMBEDDING_BACKEND": "hashing",
     },
     "gemini": {
         "RAY_LLM_PROVIDER": "gemini",
-        "RAY_LLM_FALLBACK_PROVIDER": "ollama,mock",
+        "RAY_LLM_FALLBACK_PROVIDER": "ollama",
         "RAY_GEMINI_MODEL": "gemini-3.6-flash",
         "RAY_EMBEDDING_BACKEND": "sentence-transformers",
     },
     "fast": {
         "RAY_LLM_PROVIDER": "gemini",
-        "RAY_LLM_FALLBACK_PROVIDER": "mock",
         "RAY_GEMINI_MODEL": "gemini-3.6-flash",
         "RAY_GEMINI_TIMEOUT_MS": "15000",
         "RAY_GEMINI_RETRY_ATTEMPTS": "1",
@@ -145,7 +143,6 @@ def _ensure_env() -> None:
                 "RAY_API_TOKEN": f"dev-token-{os.urandom(8).hex()}",
                 "RAY_DATABASE_URL": DEFAULT_DB,
                 "RAY_LLM_PROVIDER": "ollama",
-                "RAY_LLM_FALLBACK_PROVIDER": "mock",
                 "RAY_USER_NAME": "Ray User",
             }
             _write_env(env)
@@ -158,7 +155,7 @@ def _ensure_postgres() -> None:
         "Install Docker Desktop (macOS) or docker.io (Linux): https://docs.docker.com/get-docker/",
     )
     running = subprocess.run(
-        ["docker", "ps", "-q", "-f", "name=ray-postgres"],
+        ["docker", "ps", "-q", "-f", "name=^ray-postgres$"],
         capture_output=True,
         text=True,
         check=False,
@@ -182,7 +179,7 @@ def _ensure_postgres() -> None:
             "-e",
             "POSTGRES_DB=ray",
             "-p",
-            "5433:5432",
+            "127.0.0.1:5433:5432",
             "pgvector/pgvector:pg16",
         ],
         capture_output=True,
@@ -284,6 +281,22 @@ def _repair_migrations() -> None:
         )
 
 
+def _migrate() -> None:
+    """Bring the database up to this version. An update that only restarts Ray would
+    otherwise run new code against old tables."""
+    result = subprocess.run(
+        ["uv", "run", "alembic", "upgrade", "head"],
+        cwd=BACKEND,
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**_read_env(), **os.environ},
+    )
+    if result.returncode != 0:
+        print(f"ERROR: the database could not be updated, so Ray was not started.\n{result.stderr[-2000:]}")
+        sys.exit(1)
+
+
 def _install(args: argparse.Namespace) -> None:
     _require(
         "uv",
@@ -302,7 +315,9 @@ def _install(args: argparse.Namespace) -> None:
     _ensure_postgres()
 
     print("\nInstalling backend dependencies...")
-    _run(["uv", "sync"], cwd=BACKEND)
+    voice = args.voice or _read_env().get("RAY_STT_BACKEND") == "local"
+    # Inexact, so reinstalling does not remove optional packages that were added by hand.
+    _run(["uv", "sync", "--inexact", *(["--group", "voice"] if voice else [])], cwd=BACKEND)
 
     _repair_migrations()
 
@@ -349,6 +364,7 @@ def _start(args: argparse.Namespace) -> None:
     frontend_cmd = ["pnpm", "dev"]
 
     if "backend" not in pids or not _service_port(host, port):
+        _migrate()
         print("Starting backend...")
         backend_proc = _run_bg(backend_cmd, BACKEND, LOG_FILE)
         pids["backend"] = backend_proc.pid
@@ -464,6 +480,18 @@ def _doctor(args: argparse.Namespace) -> None:  # noqa: ARG001
             except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
                 pass
         print(f"{name} CLI (optional): {state}; sign in with `{login}`")
+    # These have no quick way to report a sign-in. Ray's own Test button settles it.
+    for name, setting, command, login in (
+        ("Grok", "RAY_GROK_CLI_BINARY", "grok", "grok login"),
+        ("Devin", "RAY_DEVIN_CLI_BINARY", "devin", "devin auth login"),
+        ("Antigravity", "RAY_ANTIGRAVITY_CLI_BINARY", "agy", "agy login"),
+    ):
+        state = "installed" if shutil.which(env.get(setting, command)) else "not installed"
+        print(f"{name} CLI (optional): {state}; sign in with `{login}`")
+    for name, setting in (("Notes", "RAY_OBSIDIAN_VAULT"), ("Project folders", "RAY_PROJECT_ROOTS")):
+        folders = [Path(f.strip()).expanduser() for f in env.get(setting, "").split(",") if f.strip()]
+        missing = [str(f) for f in folders if not f.is_dir()]
+        print(f"{name} (optional): " + (f"not found: {', '.join(missing)}" if missing else "connected" if folders else f"not set; add {setting} to .env"))
     checks.append((".env exists", ENV_FILE.exists(), "Run './scripts/ray init --preset local' to create one"))
     checks.append(("RAY_API_TOKEN", bool(env.get("RAY_API_TOKEN")), "Add RAY_API_TOKEN to .env"))
     checks.append(("RAY_DATABASE_URL", bool(env.get("RAY_DATABASE_URL")), "Add RAY_DATABASE_URL to .env"))
@@ -524,7 +552,7 @@ def _logged_in_cli() -> str | None:
 
 def _gemini_key() -> str:
     key = os.environ.get("RAY_GEMINI_API_KEY", "").strip()
-    if key and (len(key) > 512 or not all(c.isascii() and (c.isalnum() or c in "-_") for c in key)):
+    if key and (len(key) > 512 or not all(c.isascii() and (c.isalnum() or c in "-_.") for c in key)):
         raise SystemExit("Invalid Gemini key format; paste only the API key, without quotes.")
     return key
 
@@ -567,9 +595,9 @@ def _init(args: argparse.Namespace) -> None:
         **preset,
     }
 
-    # Preserve an existing Gemini key when switching presets.
+    # Keep what a preset knows nothing about.
     existing = _read_env()
-    for env_key in ("GEMINI_API_KEY", "RAY_GEMINI_API_KEY"):
+    for env_key in ("GEMINI_API_KEY", "RAY_GEMINI_API_KEY", "RAY_OBSIDIAN_VAULT", "RAY_PROJECT_ROOTS"):
         if env_key in existing:
             env[env_key] = existing[env_key]
 
@@ -585,7 +613,7 @@ def _init(args: argparse.Namespace) -> None:
         if cli:
             env["RAY_LLM_PROVIDER"] = cli
         if args.preset == "local":
-            print("No signed-in model found. Add a free Gemini key in desktop Preferences (aistudio.google.com), or install Ollama and pull llama3.2. Until then replies are canned mock responses.")
+            print("No signed-in model found. Add a free Gemini key in desktop Preferences (aistudio.google.com), or install Ollama and pull llama3.2. Until then Ray cannot answer.")
 
     _write_env(env)
     print(f"Created .env with the '{args.preset}' preset for user '{args.name}'.")

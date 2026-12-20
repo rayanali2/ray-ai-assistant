@@ -7,12 +7,48 @@ derive their app version from the `v*` tag independently.
 
 ## Unreleased
 
+* **A new main screen.** One animated brain, the AI accounts in orbit around it, and the
+  words being said. Listening, thinking, speaking and approval follow the real pipeline.
+  Usage and conversation open over it. The telemetry panels and status bar are gone.
+* **Orchestration across real accounts** (ADR-0023): Claude, ChatGPT, Grok, Devin and
+  Gemini, plus Gemini Neon through Antigravity on a Google AI Pro plan. Ask one by name, ask
+  several at once, or let Ray choose. A named account is never replaced by another.
+* Coding work for Claude or ChatGPT in a separate checkout, approved each time and left on
+  its own branch.
+* Obsidian notes: matching sections only, searched locally, capped and redacted.
+* Usage ledger with calls, reported tokens and allowances, each labelled by source.
+* `mock` replies are never a fallback.
+* Ray stops listening when you stop talking, and local voice shares the conversation.
+* `scripts/ray start` updates the database first.
+* Fixed: the test suite could drop the tables of the configured database. It now refuses
+  any database not named `*_test`.
 * Google Calendar installed-app OAuth/PKCE, private token refresh, approved event
   writes and merged dashboard reads; Notion paginated search/read and approved writes.
 * Gemini per-model quota cooldowns, configurable Flash Lite fallback, quota/reset
   diagnostics and explicit mock notices for agent replies only.
 * Trace attribution uses the actual answering provider, not the configured primary.
 * Documentation reconciled with current bootstrap, voice privacy and release behavior.
+* Fixed: marking a task done, or changing one, always failed after you approved it.
+* Fixed: spoken names such as "Claude" and "Grok" were misheard as "clock" and "Grock".
+* Fixed: searching your notes on request ignored the vault set in `.env`.
+* Ray may only say something is done when a tool did it. It can now also add
+  events, workouts, spending and learning progress, after you approve.
+* Security: the web page listened on every network interface and added Ray's token to any
+  request. It now listens on this machine only and refuses requests made by other websites.
+  New databases are limited to this machine too.
+* Fixed: after Stop, the next answer also answered the question that was stopped.
+* Long answers get more of the screen and start at their first line.
+* Usage reads what is left on Antigravity. For accounts Ray cannot read, it says what the
+  vendor publishes about the plan and where the real figure is shown.
+* Fixed: days and times were counted in UTC unless a timezone was set, so evening requests
+  appeared under tomorrow. Ray now uses this computer's timezone.
+* Fixed: local speech recognition guessed the language each time and could hear a short
+  English question as German. It now expects English, or the language in
+  `RAY_STT_LANGUAGE`.
+* Fixed: the launcher could mistake another container, such as a stopped copy named
+  `ray-postgres-old`, for its own database.
+* Fixed: the installer test failed on a Mac that has Docker Desktop.
+* Approvals name the task and date in words, and no longer cover the answer to a newer question.
 
 ## [0.2.1]
 

@@ -36,139 +36,65 @@ The design should be visually impressive while remaining practical and fast.
 
 # Overall Layout
 
-The primary dashboard should contain several connected areas.
-
-High-level structure:
-
-```
--------------------------------------------------
-| Ray Status | User Context | System Information |
--------------------------------------------------
-|                                               |
-|              Main Conversation                |
-|                                               |
--------------------------------------------------
-| Tasks | Projects | Calendar | Memory | Agents |
--------------------------------------------------
-```
-
----
-
-# Main Dashboard
-
-The dashboard is the primary screen.
-
-It should display:
-
-## Conversation Area
-
-The central interaction point.
-
-Features:
-
-* text chat
-* voice controls
-* conversation history
-* streaming responses
-* markdown support
-* code formatting
-
-### As implemented in Phase 2
-
-* Tokens render as they arrive, with a caret while the turn is open. Markdown is
-  parsed **incrementally**, so an unterminated code fence renders as code rather
-  than as backticks that reflow when the fence closes.
-* Markdown is rendered by a small in-house parser covering fenced code, inline
-  code, bold, headings, and lists. It never emits raw HTML, so there is no
-  injection surface to sanitise. Swap in a full parser when Ray needs tables.
-* Auto-scroll follows the stream **only when the user is already at the bottom**;
-  scrolling up to read must not be fought by every token.
-* Voice and text converge on one `send`, differing only in modality, so a spoken
-  turn and a typed turn are the same turn to everything downstream.
-* Failure is a rendered state, never a blank screen: an unreachable backend, a
-  mismatched token, and a mid-stream provider error each have their own message,
-  and a retryable error offers a retry.
-* `+ New` starts a fresh conversation; omitting `conversation_id` is what makes
-  it new, so no separate endpoint is needed.
-* Retrying a failed turn **replaces** it rather than stacking an identical question
-  above it, and every turn carries a unique id so a slow or superseded stream cannot
-  write into the turn after it.
-* The most recent conversation is restored on load, fetched on the server, so a
-  reload continues where Ray left off. Browsing *older* conversations needs a
-  switcher, which is a later phase; `GET /chat/history` already backs it.
-* Browser capability (speech recognition, speech synthesis) is detected **after**
-  hydration, never during render: the server cannot know it, and disagreeing with the
-  client is a hydration mismatch.
-
----
-
-## Ray Status Area
-
-Displays:
-
-* current activity
-* active agent
-* current task
-* system state
-
-Examples:
+Ray is a voice assistant, not a dashboard. The main screen holds one thing to look at, the
+core, and as little text as possible.
 
 ```
-Ray is analyzing your GitHub repository.
+ Ray                              conversation  usage  menu
 
-Active Agent:
-Coding Agent
+              Claude     notes     ChatGPT
+        Gemini            (core)            Devin
+              Grok                 Antigravity
 
-Using:
-Project Memory
-GitHub Integration
+                 one sentence, or the answer
+
+                  type   microphone   sound
 ```
 
----
+## The core
 
-## Personal Overview Area
+A brain drawn in WebGL2. Its folds are grown by a reaction-diffusion simulation when the
+page loads. Its state is the pipeline's state, never a demo:
 
-Displays:
+| State | Driven by | Looks like |
+|---|---|---|
+| Idle | Nothing is running | Slow cyan breathing |
+| Listening | The microphone's level | Green, moving with the voice |
+| Thinking | `provider` and `tool` events | Light travels to the account that is working |
+| Speaking | The audio being played | Moves with each word |
+| Needs approval | An `approval` event | Amber |
+| Cannot reach Ray | A failed health check | Dim, with the reason in words |
 
-* today's priorities
-* upcoming events
-* active projects
-* important reminders
+Without WebGL2 a still image replaces it. With reduced motion the movement stops and the
+colours still change.
 
-Example:
+## The ring
 
-```
-Today's Focus
+One symbol for each account, and one for notes. The arc around a symbol is the allowance
+left, where the account reports it. Dotted and dim means not set up. Click one to send
+your questions to it.
 
-1. Complete enemy AI system
-2. Review Waterloo preparation tasks
-3. Gym at 7 PM
-```
+## Words
 
----
+The greeting, what was heard, the answer, or the failure. Long answers scroll. The whole
+thread is behind **Conversation**, where each answer can be opened to show its trace.
 
-# Jarvis-Inspired Visual Design
+## Usage
 
-The interface should take inspiration from AI assistant interfaces.
+Calls and tokens for the week, per account, and the allowance left. Each figure says
+where it came from. Accounts that report nothing say so and accept a figure by hand.
 
-Important characteristics:
+## Approval
 
-## Futuristic Feel
+The exact action, in words, with Approve and Reject. Nothing else on screen competes
+with it.
 
-Use:
+# Visual Design
 
-* clean dark interface
-* glowing elements
-* smooth transitions
-* subtle animations
-* system-style panels
-* data visualization
-
-Avoid:
-
-* excessive decoration
-* distracting animations
-* difficult navigation
+* Near-black blue ground, ice cyan for Ray, green for the person's voice, amber for
+  approval, coral for failure. Colours mean these things and are not decoration.
+* One typeface, Mona Sans, with its width as the only display treatment. Sentence case.
+* No cards on the main screen, no small caps labels, no figures that are not real.
 
 ---
 
@@ -235,40 +161,9 @@ Two constraints that are easy to get wrong:
 
 Push-to-talk is a peer of the wake word, not a fallback for broken wake-word detection:
 it is the right input when speaking a long request or when the wake word would be
-disruptive. Spoken replies are opt-in and off by default, and they speak `speech_text` —
+disruptive. A spoken question gets a spoken reply unless sound is turned off. Typed
+questions are answered in text. Replies speak `speech_text` —
 a variant written to be *said*, not the markdown with the syntax stripped out.
-
----
-
-# Agent Visualization
-
-Ray should make its internal systems understandable.
-
-Display:
-
-* current agent
-* tools being used
-* completed actions
-
-Example:
-
-```
-Executive Agent
-
-↓
-
-Coding Agent
-
-↓
-
-GitHub Tool
-
-↓
-
-Project Analysis Complete
-```
-
-This makes Ray feel intelligent while remaining transparent.
 
 ---
 
@@ -428,21 +323,14 @@ Reason:
 
 # UI Component Requirements
 
-Components should be reusable.
+The main ones:
 
-Examples:
-
-* ChatPanel
-* TaskPanel
-* CalendarPanel
-* AgentStatus
-* AgentTrace — renders the executive → agent → tool chain for a response
-* ApprovalCard — shows the exact payload of a side-effecting tool call with
-  Approve / Reject, and an "always allow" option where permitted (ADR-0014)
-* MemoryCard — including provenance ("why does Ray believe this?")
-* ProjectCard
-* VoiceControl — wake-word state, listening state, push-to-talk, spoken-reply toggle,
-  and the name of the active STT backend
+* `Stage`: the whole main screen and the only place its states are combined
+* `LivingCore`: the WebGL2 brain
+* `AiOrchestrationOrbit`: the ring of accounts
+* `UsageSheet` with `CardDashboardAnalytic`: usage and allowances
+* `ApprovalQueue`: the exact payload of a tool call, with Approve and Reject
+* `MessageList` and `AgentTrace`: the conversation and how each answer was made
 
 Avoid creating duplicate UI logic.
 

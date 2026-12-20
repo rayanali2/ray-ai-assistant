@@ -6,6 +6,8 @@ Accepted. Amended by [ADR-0015](0015-mock-provider-and-graceful-degradation.md),
 adds a `mock` provider as the final link in the fallback chain and defers the Groq
 adapter to the phase that introduces routing.
 
+Amended by 0023: with `RAY_ORCHESTRATION=auto`, every signed-in account is a candidate, and a provider asked for by name has no substitute.
+
 ## Context
 
 `docs/11` requires that Ray is never hardcoded to one AI provider and that models can

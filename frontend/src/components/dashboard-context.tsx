@@ -12,20 +12,21 @@ import {
 
 import type { components } from "@/lib/api-types";
 import type { Health, User } from "@/lib/api";
-import type { VoiceState } from "@/hooks/use-voice";
 
 type Invocation = components["schemas"]["ToolInvocationRead"];
 
 interface DashboardContextValue {
   health: Health | null;
   user: User | null;
-  voiceState: VoiceState;
-  agentName: string | undefined;
   pendingApprovals: number;
   approvals: Invocation[];
-  setVoiceState: (state: VoiceState) => void;
-  setAgentName: (name: string | undefined) => void;
   refreshApprovals: () => Promise<void>;
+  /** The provider carrying out something that was just approved. */
+  delegate: string | null;
+  setDelegate: (provider: string | null) => void;
+  /** What came of it, until the next request. */
+  outcome: string | null;
+  setOutcome: (text: string | null) => void;
 }
 
 const DashboardContext = createContext<DashboardContextValue | null>(null);
@@ -42,10 +43,26 @@ interface DashboardProviderProps {
   children: ReactNode;
 }
 
-export function DashboardProvider({ health, user, children }: DashboardProviderProps) {
-  const [voiceState, setVoiceState] = useState<VoiceState>("idle");
-  const [agentName, setAgentName] = useState<string | undefined>(undefined);
+export function DashboardProvider({ health: initialHealth, user, children }: DashboardProviderProps) {
+  const [delegate, setDelegate] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<string | null>(null);
   const [approvals, setApprovals] = useState<Invocation[]>([]);
+
+  const [health, setHealth] = useState(initialHealth);
+
+  // The core goes dark when the backend does, and comes back with it.
+  useEffect(() => {
+    const check = async () => {
+      try {
+        const response = await fetch("/api/health", { cache: "no-store" });
+        setHealth(response.ok ? ((await response.json()) as Health) : null);
+      } catch {
+        setHealth(null);
+      }
+    };
+    const timer = setInterval(() => void check(), 15_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const refreshApprovals = useCallback(async () => {
     try {
@@ -68,15 +85,15 @@ export function DashboardProvider({ health, user, children }: DashboardProviderP
     () => ({
       health,
       user,
-      voiceState,
-      agentName,
       pendingApprovals: approvals.length,
       approvals,
-      setVoiceState,
-      setAgentName,
       refreshApprovals,
+      delegate,
+      setDelegate,
+      outcome,
+      setOutcome,
     }),
-    [health, user, voiceState, agentName, approvals, refreshApprovals],
+    [health, user, approvals, refreshApprovals, delegate, outcome],
   );
 
   return <DashboardContext.Provider value={value}>{children}</DashboardContext.Provider>;

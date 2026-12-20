@@ -9,7 +9,7 @@ services:
       POSTGRES_PASSWORD: ray
       POSTGRES_DB: ray
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - ray-db-data:/var/lib/postgresql/data
     healthcheck:

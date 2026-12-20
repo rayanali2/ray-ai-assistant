@@ -27,6 +27,63 @@
         }
       }
     },
+    "/integrations/google/callback": {
+      "get": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "Google Callback",
+        "operationId": "google_callback_integrations_google_callback_get",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Code"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "State"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Google Callback Integrations Google Callback Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/user": {
       "get": {
         "tags": [
@@ -775,6 +832,223 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/providers": {
+      "get": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "List Providers",
+        "operationId": "list_providers_providers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Providers Providers Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/providers/usage": {
+      "get": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "Read Usage",
+        "operationId": "read_usage_providers_usage_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 90,
+              "minimum": 1,
+              "default": 7,
+              "title": "Days"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/providers/limits/refresh": {
+      "post": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "Refresh Limits",
+        "description": "Read the remaining allowances. This spends none of them.",
+        "operationId": "refresh_limits_providers_limits_refresh_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderRead"
+                  },
+                  "type": "array",
+                  "title": "Response Refresh Limits Providers Limits Refresh Post"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/providers/{name}/verify": {
+      "post": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "Verify",
+        "description": "Send one small real request and report what happened.",
+        "operationId": "verify_providers__name__verify_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/providers/{name}/limit": {
+      "put": {
+        "tags": [
+          "providers"
+        ],
+        "summary": "Set Limit",
+        "description": "Record an allowance the person read off the provider's own site.",
+        "operationId": "set_limit_providers__name__limit_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LimitWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderRead"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -1909,6 +2183,66 @@
         }
       }
     },
+    "/integrations/connections": {
+      "get": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "Connection Statuses",
+        "operationId": "connection_statuses_integrations_connections_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Connection Statuses Integrations Connections Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/integrations/google/auth-url": {
+      "get": {
+        "tags": [
+          "integrations"
+        ],
+        "summary": "Google Auth Url",
+        "operationId": "google_auth_url_integrations_google_auth_url_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Google Auth Url Integrations Google Auth Url Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/integrations": {
       "get": {
         "tags": [
@@ -2809,6 +3143,18 @@
               }
             ],
             "title": "Project Id"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
           }
         },
         "type": "object",
@@ -3354,6 +3700,90 @@
           "failed"
         ],
         "title": "InvocationStatus"
+      },
+      "LimitRead": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "used_percent": {
+            "type": "number",
+            "title": "Used Percent"
+          },
+          "resets_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resets At"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "reported",
+              "manual"
+            ],
+            "title": "Source"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Observed At"
+          },
+          "expired": {
+            "type": "boolean",
+            "title": "Expired"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "used_percent",
+          "resets_at",
+          "source",
+          "observed_at",
+          "expired"
+        ],
+        "title": "LimitRead"
+      },
+      "LimitWrite": {
+        "properties": {
+          "used_percent": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Used Percent"
+          },
+          "resets_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resets At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "used_percent"
+        ],
+        "title": "LimitWrite",
+        "description": "An allowance read off the provider's own site, for one that reports nothing."
       },
       "MemoryCategory": {
         "type": "string",
@@ -3931,6 +4361,111 @@
         "type": "object",
         "title": "ProjectUpdate"
       },
+      "ProviderRead": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "plan": {
+            "type": "string",
+            "title": "Plan"
+          },
+          "good_at": {
+            "type": "string",
+            "title": "Good At"
+          },
+          "connect": {
+            "type": "string",
+            "title": "Connect"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "connected",
+              "failing",
+              "untested",
+              "not_set_up"
+            ],
+            "title": "State"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "default": ""
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "projects": {
+            "type": "string",
+            "enum": [
+              "none",
+              "read",
+              "edit"
+            ],
+            "title": "Projects"
+          },
+          "reports_limits": {
+            "type": "boolean",
+            "title": "Reports Limits"
+          },
+          "reports_tokens": {
+            "type": "boolean",
+            "title": "Reports Tokens"
+          },
+          "limits": {
+            "items": {
+              "$ref": "#/components/schemas/LimitRead"
+            },
+            "type": "array",
+            "title": "Limits"
+          },
+          "allowance": {
+            "type": "string",
+            "title": "Allowance"
+          },
+          "allowance_url": {
+            "type": "string",
+            "title": "Allowance Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "plan",
+          "good_at",
+          "connect",
+          "model",
+          "state",
+          "projects",
+          "reports_limits",
+          "reports_tokens",
+          "limits",
+          "allowance",
+          "allowance_url"
+        ],
+        "title": "ProviderRead",
+        "description": "One AI account Ray can call, described by what has actually happened."
+      },
       "ProviderStatus": {
         "properties": {
           "name": {
@@ -4298,6 +4833,13 @@
               }
             ],
             "title": "Decided At"
+          },
+          "names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Names"
           }
         },
         "type": "object",
@@ -4344,6 +4886,108 @@
           "mode"
         ],
         "title": "ToolPermissionUpdate"
+      },
+      "UsageDay": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "tokens": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Tokens"
+          },
+          "calls": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Calls"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "tokens",
+          "calls"
+        ],
+        "title": "UsageDay"
+      },
+      "UsageRead": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/UsageDay"
+            },
+            "type": "array",
+            "title": "Days"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/UsageTotals"
+            },
+            "type": "array",
+            "title": "Providers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "days",
+          "providers"
+        ],
+        "title": "UsageRead"
+      },
+      "UsageTotals": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "calls": {
+            "type": "integer",
+            "title": "Calls"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "cached_tokens": {
+            "type": "integer",
+            "title": "Cached Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          },
+          "uncounted_calls": {
+            "type": "integer",
+            "title": "Uncounted Calls"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "label",
+          "calls",
+          "failed",
+          "input_tokens",
+          "cached_tokens",
+          "output_tokens",
+          "uncounted_calls"
+        ],
+        "title": "UsageTotals"
       },
       "UserRead": {
         "properties": {

@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApprovalQueue } from "./approval-queue";
 
-const { refresh, refreshApprovals, dashboard } = vi.hoisted(() => ({
+const { refresh, refreshApprovals, setState, dashboard } = vi.hoisted(() => ({
+  setState: vi.fn(),
   refresh: vi.fn(),
   refreshApprovals: vi.fn().mockResolvedValue(undefined),
   dashboard: {
-    pendingApprovals: 1,
-    approvals: [{ id: "pending-task", tool_name: "tasks.create", payload: {}, side_effect: true }],
+    setDelegate: () => {},
+    setOutcome: () => {},
   },
 }));
 
@@ -18,8 +19,10 @@ vi.mock("@/components/dashboard-context", () => ({
 }));
 vi.mock("react", async (importOriginal) => ({
   ...await importOriginal<typeof import("react")>(),
-  useState: () => [new Set<string>(), vi.fn()],
+  useState: () => [new Set<string>(), setState],
 }));
+
+const item = { id: "pending-task", tool_name: "tasks.create", payload: {}, side_effect: true } as Parameters<typeof ApprovalQueue>[0]["items"][number];
 
 type Decide = (id: string, action: "approve" | "reject", alwaysAllow?: boolean) => Promise<void>;
 
@@ -32,7 +35,7 @@ function findDecision(node: ReactNode): Decide | undefined {
 }
 
 function decision() {
-  const decide = findDecision(ApprovalQueue());
+  const decide = findDecision(ApprovalQueue({ items: [item] }));
   if (!decide) throw new Error("Expected a pending approval decision handler");
   return decide;
 }
@@ -40,7 +43,6 @@ function decision() {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal("React", React);
-  dashboard.pendingApprovals = 1;
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -72,10 +74,8 @@ describe("approval dashboard refresh", () => {
 
   it("does not refresh server panels when the decision fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ detail: "Not found" }, { status: 404 })));
-    const alert = vi.fn();
-    vi.stubGlobal("alert", alert);
     await decision()("pending-task", "approve");
-    expect(alert).toHaveBeenCalledWith("Not found");
+    expect(setState).toHaveBeenCalledWith("Not found");
     expect(refresh).not.toHaveBeenCalled();
     expect(refreshApprovals).toHaveBeenCalledOnce();
   });
@@ -87,10 +87,9 @@ describe("approval dashboard refresh", () => {
   });
 
   it("renders nothing and makes no requests for an empty queue", () => {
-    dashboard.pendingApprovals = 0;
     const fetcher = vi.fn();
     vi.stubGlobal("fetch", fetcher);
-    expect(ApprovalQueue()).toBeNull();
+    expect(ApprovalQueue({ items: [] })).toBeNull();
     expect(fetcher).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
   });
