@@ -41,6 +41,7 @@ export function PolicyPanel() {
   if (policy === null) return null;
   const routes = (policy.routes ?? {}) as Record<string, Route | undefined>;
   const reserves = policy.reserves ?? {};
+  const alternates = policy.alternates ?? {};
 
   async function save(change: Partial<Policy>) {
     if (policy === null) return;
@@ -111,6 +112,27 @@ export function PolicyPanel() {
               defaultValue={reserves[name] ?? 0}
               onBlur={(event) => { if (Number(event.target.value) !== (reserves[name] ?? 0)) void save({ reserves: { ...reserves, [name]: Number(event.target.value) } }); }}
             />
+          </label>
+        ))}
+      </div>
+      <h3 className="mb-1 mt-5 text-sm font-medium text-hud-text">Who may take over when an allowance runs out</h3>
+      <p className="mb-2 text-sm text-hud-muted">Never used when you named the account yourself.</p>
+      <div className="flex flex-wrap gap-4">
+        {providers.map(({ name, label }) => (
+          <label key={name} className="flex items-center gap-2 text-sm text-hud-muted">
+            {label}
+            <select
+              className={FIELD}
+              value={alternates[name]?.[0] ?? ""}
+              onChange={(event) => {
+                const next = { ...alternates, [name]: [event.target.value] };
+                if (event.target.value === "") delete next[name];
+                void save({ alternates: next });
+              }}
+            >
+              <option value="">Nobody</option>
+              {providers.filter((other) => other.name !== name).map((other) => <option key={other.name} value={other.name}>{other.label}</option>)}
+            </select>
           </label>
         ))}
       </div>

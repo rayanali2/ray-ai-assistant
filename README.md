@@ -115,7 +115,8 @@ stored credentials, and does not get around its limits.
   in the sentence still wins.
 
 An account you named is never replaced. If it fails, Ray says so. If you named nobody and
-the first account fails, the next one answers and the screen shows both.
+the allowance is spent or the sign-in is missing, only the stand-in you chose under
+**Settings → Who does what** (or in `.env`) takes over, and the screen shows both.
 
 ### Working on your code
 
@@ -165,9 +166,9 @@ separate routing call, and skips an account whose allowance is used up.
 
 ### Choosing the order
 
-`RAY_LLM_PROVIDER` answers first, then `RAY_LLM_FALLBACK_PROVIDER`, then every other
-signed-in account. Set `RAY_ORCHESTRATION=fixed` to use only the first two. With nothing
-connected, Ray says it cannot answer. It does not make up replies.
+`RAY_LLM_PROVIDER` answers, unless **Settings → Who does what** gives that kind of work to
+someone else. The stand-in you chose there comes next, or `RAY_LLM_FALLBACK_PROVIDER` if you
+chose none. With nothing connected, Ray says it cannot answer. It does not make up replies.
 
 ## Quickstart
 
