@@ -121,3 +121,43 @@ describe("chatReducer", () => {
     expect(state).toEqual(EMPTY_CHAT);
   });
 });
+
+describe("returning to a conversation", () => {
+  it("keeps the stream, account activity and tool state over a stale route snapshot", () => {
+    const turnId = "assistant-1";
+    const start = run(
+      { ...EMPTY_CHAT, conversationId: "c1" },
+      send("Keep going", 1),
+      token("First ", turnId),
+      { type: "stream", turnId, event: {
+        event: "provider", provider: "claude", label: "Claude", status: "answering", purpose: "agent", detail: "",
+      } },
+      { type: "stream", turnId, event: { event: "tool", tool: "plans.save", status: "running" } },
+    );
+    const snapshot: ChatAction = { type: "open", conversationId: "c1", messages: [] };
+    const back = run(start, snapshot);
+    expect(back).toBe(start);
+    expect(back.tool).toBe("plans.save");
+    expect(back.activity.claude.phase).toBe("answering");
+    const finished = run(back, token("and last", turnId), done(turnId, "m1"));
+    expect(run(finished, snapshot)).toBe(finished);
+    expect(finished.messages.map((m) => m.content)).toEqual(["Keep going", "First and last"]);
+    expect(finished.messages[1].streaming).toBe(false);
+  });
+
+  it("opens a different job's conversation once the current turn is complete", () => {
+    const pending = run(EMPTY_CHAT, send("hello", 1));
+    const open: ChatAction = { type: "open", conversationId: "other", messages: [] };
+    expect(run(pending, open)).toBe(pending);
+    expect(run(pending, done("assistant-1", "m1"), open)).toEqual({ ...EMPTY_CHAT, conversationId: "other" });
+  });
+});
+
+it("knows the conversation to restore before the first answer is finished", () => {
+  const state = run(EMPTY_CHAT, send("first", 1), {
+    type: "stream", turnId: "assistant-1",
+    event: { event: "trace", stage: "memory", detail: { conversation_id: "new-id" } },
+  });
+  expect(state.conversationId).toBe("new-id");
+  expect(state.sending).toBe(true);
+});

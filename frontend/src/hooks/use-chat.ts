@@ -70,6 +70,7 @@ type Action =
   | { type: "stream"; event: StreamEvent; turnId: string }
   | { type: "failed"; message: string; turnId: string }
   | { type: "dropFailed" }
+  | { type: "open"; conversationId: string; messages: ChatMessage[] }
   | { type: "reset" };
 
 export const EMPTY_CHAT: ChatState = {
@@ -144,6 +145,11 @@ export function chatReducer(state: State, action: Action): State {
       return { ...state, messages: state.messages.slice(0, from), pendingId: null };
     }
 
+    case "open":
+      // Re-entering from a job can supply a snapshot taken halfway through the stream.
+      if (state.sending || action.conversationId === state.conversationId) return state;
+      return { ...EMPTY_CHAT, conversationId: action.conversationId, messages: action.messages };
+
     case "reset":
       return EMPTY_CHAT;
   }
@@ -172,6 +178,8 @@ function applyEvent(state: State, event: StreamEvent): State {
         ...patchPending(state, {
           trace: [...pending.trace, { stage: event.stage, detail: event.detail }],
         }),
+        conversationId: event.stage === "memory" && typeof event.detail.conversation_id === "string"
+          ? event.detail.conversation_id : state.conversationId,
         notes:
           event.stage === "notes" && Array.isArray(event.detail.sources)
             ? event.detail.sources.map(String)
@@ -301,6 +309,10 @@ export function useChat(initial?: { conversationId: string | null; messages: Cha
     void send(...last);
   }, [send]);
 
+  const open = useCallback((conversation: { conversationId: string; messages: ChatMessage[] }) => {
+    dispatch({ type: "open", ...conversation });
+  }, []);
+
   const reset = useCallback(() => {
     abortRef.current?.abort();
     dispatch({ type: "reset" });
@@ -326,5 +338,5 @@ export function useChat(initial?: { conversationId: string | null; messages: Cha
     dispatch({ type: "failed", message: "Stopped.", turnId: `assistant-${turnRef.current}` });
   }, []);
 
-  return { ...state, send, retry, reset, cancel, beginVoiceTurn, receiveVoiceEvent };
+  return { ...state, send, retry, open, reset, cancel, beginVoiceTurn, receiveVoiceEvent };
 }
