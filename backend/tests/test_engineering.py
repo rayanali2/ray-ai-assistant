@@ -2,12 +2,14 @@
 
 import json
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ray.config import Settings
 from ray.core import engineering, plans
 from ray.core.jobs import Handler, JobRunner, Outcome, Work
 from ray.db.session import get_sessionmaker
@@ -186,6 +188,23 @@ async def test_saving_a_plan_starts_nothing_and_keeps_the_words(
     assert await task_service.list_tasks(session, user_id) == []
     with pytest.raises(ServiceError, match="not been approved"):
         await JobRunner().act(user_id, job.id, "resume")
+
+
+async def test_your_own_tasks_keep_the_deadline_you_gave(
+    session: AsyncSession, user_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(plans, "get_settings", lambda: Settings(user_timezone="America/Toronto"))
+    tasks = [
+        {"key": "essay", "title": "Write the essay", "due": "2026-12-25T15:00:00"},
+        {"key": "gift", "title": "Buy a gift", "due": ""},
+    ]
+    saved = await kept(session, user_id, tasks=tasks)
+    await plans.start(session, user_id, uuid.UUID(saved["plan"]))
+    due = {task.title: task.deadline for task in await task_service.list_tasks(session, user_id)}
+    assert due == {
+        "Write the essay": datetime(2026, 12, 25, 20, tzinfo=UTC),
+        "Buy a gift": None,
+    }
 
 
 async def test_a_correction_is_a_new_version_of_the_same_plan(

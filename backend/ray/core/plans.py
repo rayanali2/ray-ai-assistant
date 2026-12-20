@@ -5,11 +5,14 @@ once, with the tasks listed. From then on each task begins when those before it 
 """
 
 import uuid
+from datetime import datetime
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ray.config import get_settings
 from ray.core import routing
 from ray.core.addressing import Address
 from ray.core.jobs import JobRunner, Outcome, Work
@@ -37,10 +40,23 @@ class PlanTask(BaseModel):
     title: str = Field(min_length=3, max_length=160)
     detail: str = Field(default="", max_length=4_000)
     owner: Literal["you", "firstmate", "worker"] = "you"
+    due: datetime | None = None
     project: str = ""
     provider: str = ""
     depends_on: list[str] = Field(default_factory=list)
     acceptance: list[str] = Field(default_factory=list)
+
+    @field_validator("due", mode="before")
+    @classmethod
+    def _unsaid(cls, value: object) -> object:
+        return value or None
+
+    @field_validator("due")
+    @classmethod
+    def _local(cls, value: datetime | None) -> datetime | None:
+        if value is None or value.tzinfo is not None:
+            return value
+        return value.replace(tzinfo=ZoneInfo(get_settings().user_timezone))
 
 
 class Plan(BaseModel):
@@ -101,7 +117,7 @@ async def save(
     replaces: str = "",
 ) -> dict[str, object]:
     """Keep a plan, or a new version of one that has not begun."""
-    data = plan.model_dump()
+    data = plan.model_dump(mode="json")
     if replaces:
         job = await job_service.find(session, user_id, replaces)
         if job.kind != "plan" or job.contract.get("started") or "making" in job.contract:
@@ -191,7 +207,7 @@ async def start(session: AsyncSession, user_id: uuid.UUID, plan_id: uuid.UUID) -
             created = await task_service.create_task(
                 session,
                 user_id,
-                TaskCreate(title=task.title, description=task.detail),
+                TaskCreate(title=task.title, description=task.detail, deadline=task.due),
             )
             made[task.key] = f"task:{created.id}"
             await keep()
@@ -224,7 +240,7 @@ async def start(session: AsyncSession, user_id: uuid.UUID, plan_id: uuid.UUID) -
         keys = [task.key for task in tasks]
         inside = {
             "project": project,
-            "tasks": [task.model_dump() for task in tasks],
+            "tasks": [task.model_dump(mode="json") for task in tasks],
             "constraints": plan.constraints,
             "key": "+".join(keys),
             "keys": keys,
@@ -285,7 +301,8 @@ async def carry_out(work: Work, runner: JobRunner) -> Outcome:
         finished = sum(child.state == "done" for child in children)
         if finished == len(children):
             result = "\n\n".join(f"{c.title}: {c.activity}" for c in children)
-            return Outcome("done", f"All {finished} pieces of work are done", result)
+            said = f"All {finished} pieces of work are done" if children else "It is in your tasks"
+            return Outcome("done", said, result)
         if not running and stuck:
             return Outcome("needs_you", f"{stuck[0].title}: {stuck[0].activity or stuck[0].state}")
         await work.say(f"{finished} of {len(children)} done, {running} under way")

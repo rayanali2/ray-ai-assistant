@@ -462,6 +462,7 @@ _TASK = _schema(
         "request. worker: one contained change by one coding provider.",
         enum=["you", "firstmate", "worker"],
     ),
+    due=_about("ISO local date and time, only if the user gave one. 23:59 for a whole day."),
     project=_about("The project folder. Needed for firstmate and worker."),
     provider=_about("Only if the user named one."),
     depends_on={**_LIST, "description": "Keys of the tasks that must be done first."},
