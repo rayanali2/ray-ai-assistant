@@ -16,10 +16,15 @@ MAX_CHARS = 1_200
 
 def compose(company: str, role: str, link: str, notes: str) -> str:
     """The message, from only what was passed in."""
-    parts = urlsplit(link.strip())
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ServiceError("The posting link must be a web address starting with http or https.")
-    lines = [f"Please look at this internship: {role.strip()} at {company.strip()}.", link.strip()]
+    link, company = link.strip(), company.strip()
+    what = role.strip() + (f" at {company}" if company else "")
+    if not link:
+        lines = [f"Please look into this: {what}."]
+    else:
+        parts = urlsplit(link)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ServiceError("The posting link must be a web address starting with http.")
+        lines = [f"Please look at this internship: {what}.", link]
     if notes.strip():
         lines.append(f"Notes: {notes.strip()}")
     return "\n".join(lines)[:MAX_CHARS]

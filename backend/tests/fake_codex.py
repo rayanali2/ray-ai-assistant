@@ -48,12 +48,12 @@ def tools():
             "inputSchema": {{
                 "type": "object",
                 "properties": {{
-                    "to": {{"type": "array", "items": string}},
+                    "to": string,
                     "subject": string,
-                    "body": string,
-                    "thread_id": string,
+                    "payload": {{"type": "object", "properties": {{}}}},
+                    "reply_message_id": {{"anyOf": [string, {{"type": "null"}}]}},
                 }},
-                "required": ["to", "subject", "body"],
+                "required": ["subject", "payload"],
             }},
         }},
         "gmail.send_email": {{

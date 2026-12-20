@@ -152,7 +152,9 @@ async def _prepare_plan(ctx: ToolContext, arguments: Args) -> Args:
         "version": job.contract.get("version", 1),
         "tasks": [
             f"{task['title']} ({_OWNERS[task['owner']]}"
-            + (f", in {task['project']})" if task["project"] else ")")
+            + (f", in {task['project']}" if task["project"] else "")
+            + (f", due {datetime.fromisoformat(task['due']):%b %-d}" if task.get("due") else "")
+            + ")"
             for task in job.contract["tasks"]
         ],
     }
@@ -462,7 +464,10 @@ _TASK = _schema(
         "request. worker: one contained change by one coding provider.",
         enum=["you", "firstmate", "worker"],
     ),
-    due=_about("ISO local date and time, only if the user gave one. 23:59 for a whole day."),
+    due=_about(
+        "The date and time it must be done by, in ISO form, whenever the user gave one, "
+        "as in 'by Friday'. 23:59 when only a day was said."
+    ),
     project=_about("The project folder. Needed for firstmate and worker."),
     provider=_about("Only if the user named one."),
     depends_on={**_LIST, "description": "Keys of the tasks that must be done first."},

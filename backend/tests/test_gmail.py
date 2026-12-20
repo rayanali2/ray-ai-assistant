@@ -78,15 +78,15 @@ async def test_a_body_loses_secrets_codes_and_sign_in_links(codex: Path) -> None
 
 
 async def test_a_draft_goes_to_create_draft_and_to_nothing_else(codex: Path) -> None:
-    made = await Gmail(str(codex)).draft("a@b.ca", "Hi", "Body", thread="th1")
+    made = await Gmail(str(codex)).draft("a@b.ca", "Hi", "Body", reply_to="m1")
     assert made == {"draft_id": "d1"}
     assert tool_calls(codex) == ["gmail.create_draft"]
     call = next(m for m in sent(codex) if m.get("method") == "mcpServer/tool/call")
     assert call["params"]["arguments"] == {  # type: ignore[index]
-        "to": ["a@b.ca"],
+        "to": "a@b.ca",
         "subject": "Hi",
-        "body": "Body",
-        "thread_id": "th1",
+        "payload": {"mime_type": "text/plain", "body": {"content": "Body"}},
+        "reply_message_id": "m1",
     }
 
 
@@ -146,10 +146,10 @@ async def test_an_approval_request_from_codex_is_declined(
 def test_a_renamed_field_is_found_and_a_missing_one_is_reported() -> None:
     schema = {"properties": {"q": {"type": "string"}}, "required": ["q"]}
     assert gmail.fit(gmail.SEARCH, {"query": "x", "limit": 5}, schema) == {"q": "x"}
-    with pytest.raises(ServiceError, match="no place for “thread”"):
+    with pytest.raises(ServiceError, match="no place for “reply_to”"):
         gmail.fit(
             gmail.DRAFT,
-            {"to": "a@b.ca", "subject": "s", "body": "b", "thread": "t"},
+            {"to": "a@b.ca", "subject": "s", "body": "b", "reply_to": "t"},
             {"properties": {"to": {}, "subject": {}, "body": {}}},
         )
     with pytest.raises(ServiceError, match="wants user"):
@@ -213,7 +213,7 @@ async def test_draft_asks_and_shows_everything_even_with_a_standing_allow(
         "to": "a@b.ca",
         "subject": "Hi",
         "body": "Dear Ada,\n\nThanks.",
-        "thread": "",
+        "reply_to": "",
     }
 
 

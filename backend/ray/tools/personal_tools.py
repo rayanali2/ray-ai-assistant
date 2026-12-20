@@ -60,7 +60,7 @@ async def _prepare_draft(_: ToolContext, arguments: Args) -> Args:
         "to": ", ".join(recipients),
         "subject": _line(arguments, "subject", need=True),
         "body": _text(arguments, "body", need=True, limit=_MAX_BODY),
-        "thread": _line(arguments, "thread", limit=200),
+        "reply_to": _line(arguments, "reply_to", limit=200),
     }
 
 
@@ -69,7 +69,7 @@ async def _email_draft(_: ToolContext, arguments: Args) -> Args:
         _line(arguments, "to", need=True),
         _line(arguments, "subject", need=True),
         _text(arguments, "body", need=True, limit=_MAX_BODY),
-        _line(arguments, "thread", limit=200),
+        _line(arguments, "reply_to", limit=200),
     )
     return {
         **made,
@@ -170,10 +170,10 @@ def _browser_summary(arguments: Args) -> str:
 # -- Instinct -----------------------------------------------------------------
 
 
-async def _prepare_instinct(_: ToolContext, arguments: Args) -> Args:
-    company = _line(arguments, "company", need=True, limit=150)
+async def _prepare_instinct(ctx: ToolContext, arguments: Args) -> Args:
+    company = _line(arguments, "company", limit=150)
     role = _line(arguments, "role", need=True, limit=150)
-    link = _line(arguments, "link", need=True, limit=1_000)
+    link = _line(arguments, "link", limit=1_000)
     notes = _text(arguments, "notes", limit=800)
     return {
         "company": company,
@@ -181,6 +181,9 @@ async def _prepare_instinct(_: ToolContext, arguments: Args) -> Args:
         "link": link,
         "notes": notes,
         "message": instinct.compose(company, role, link, notes),
+        "check": "The link did not come from you. Open it first."
+        if link and link not in ctx.request
+        else "",
     }
 
 
@@ -232,7 +235,7 @@ PERSONAL_TOOLS: tuple[Tool, ...] = (
             to=_about("The recipient's email address."),
             subject=_about("One line."),
             body=_about("The whole message, as the user would send it."),
-            thread=_about("The thread id from email.read, to draft a reply in it."),
+            reply_to=_about("To answer an email: its id from email.read, with its subject."),
         ),
         handler=_email_draft,
         prepare=_prepare_draft,
@@ -321,22 +324,22 @@ PERSONAL_TOOLS: tuple[Tool, ...] = (
     Tool(
         name="instinct.handoff",
         description="Prepare a text message to Instinct, the user's separate internship "
-        "assistant, about one posting. It opens the message in Messages and sends nothing: "
-        "the user must press send, and nothing is applied for. Always asks first.",
+        "assistant, about one posting or a search to make. It opens the message in Messages "
+        "and sends nothing: the user must press send, and nothing is applied for. Asks first.",
         parameters=_schema(
-            "company",
             "role",
-            "link",
-            company=_about("The company."),
-            role=_about("The role or title."),
-            link=_about("The link to the posting."),
+            company=_about("The company, if the user named one."),
+            role=_about("The role, or what to look for, in the user's words."),
+            link=_about("The posting's address, only if you were given it. Never make one up."),
             notes=_about("Anything Instinct should know about it."),
         ),
         handler=_instinct,
         prepare=_prepare_instinct,
         side_effect=True,
         standing_allow_eligible=False,
-        summarise=lambda args: f"Open a message to Instinct: {args.get('message')}",
+        summarise=lambda args: (
+            f"Open a message to Instinct: {args.get('message')} {args.get('check') or ''}".strip()
+        ),
         timeout_seconds=30,
     ),
 )

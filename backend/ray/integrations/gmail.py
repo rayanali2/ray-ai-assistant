@@ -38,8 +38,8 @@ _FIELDS: dict[str, dict[str, tuple[str, ...]]] = {
     DRAFT: {
         "to": ("to", "recipients", "recipient", "to_addresses"),
         "subject": ("subject",),
-        "body": ("body", "content", "text", "message"),
-        "thread": ("thread_id", "threadId", "reply_to_thread_id"),
+        "body": ("payload", "body", "content", "text", "message"),
+        "reply_to": ("reply_message_id",),
     },
 }
 _OPTIONAL = {"limit"}
@@ -297,6 +297,9 @@ def fit(tool: str, wanted: dict[str, object], schema: dict[str, Any]) -> dict[st
                 f"The Gmail connector has no place for “{field}” in {tool}, so Ray cannot do this."
             )
         kind = properties[name].get("type") if isinstance(properties[name], dict) else None
+        if name == "payload":
+            # One part of a message, and here the only one.
+            value = {"mime_type": "text/plain", "body": {"content": value}}
         arguments[name] = [value] if kind == "array" else value
     missing = [
         name
@@ -355,10 +358,10 @@ class Gmail:
     async def read(self, email_id: str) -> dict[str, str]:
         return message(await self._call(READ, {"id": email_id}))
 
-    async def draft(self, to: str, subject: str, body: str, thread: str = "") -> dict[str, str]:
+    async def draft(self, to: str, subject: str, body: str, reply_to: str = "") -> dict[str, str]:
         """Makes a draft in Gmail. There is no code path here that sends it."""
         data = await self._call(
-            DRAFT, {"to": to, "subject": subject, "body": body, "thread": thread}
+            DRAFT, {"to": to, "subject": subject, "body": body, "reply_to": reply_to}
         )
         row = data if isinstance(data, dict) else {}
         return {"draft_id": _pick(row, "draft_id", "draftId", "id")}

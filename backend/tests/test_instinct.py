@@ -54,12 +54,16 @@ def test_the_message_has_only_what_was_given() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "link", ["", "acme.example/jobs", "javascript:alert(1)", "file:///etc/hosts"]
-)
+@pytest.mark.parametrize("link", ["acme.example/jobs", "javascript:alert(1)", "file:///etc/hosts"])
 def test_the_link_must_be_a_web_address(link: str) -> None:
     with pytest.raises(ServiceError, match="http"):
         instinct.compose("Acme", "Intern", link, "")
+
+
+def test_a_search_needs_no_company_or_link() -> None:
+    assert instinct.compose("", "Summer software internships in Toronto", "", "") == (
+        "Please look into this: Summer software internships in Toronto."
+    )
 
 
 def test_the_address_is_an_sms_link_with_the_body_filled_in() -> None:
