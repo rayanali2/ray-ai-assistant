@@ -99,7 +99,11 @@ class Answer:
             if last.ok and last.data.get("plan"):
                 response = f"I saved “{last.data['title']}” in Planner."
             else:
-                response = f"I couldn't save the plan. {last.error}"
+                response = (
+                    str(last.error)
+                    if last.tool == "plans.revise" and str(last.error).endswith("?")
+                    else f"I couldn't save the plan. {last.error}"
+                )
         elif plan_calls and not self.content:
             last = plan_calls[-1]
             if last.status == "pending_approval":

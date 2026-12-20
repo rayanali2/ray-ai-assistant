@@ -6,6 +6,7 @@ anything outside Ray, is shown first.
 
 import asyncio
 import contextlib
+import re
 import uuid
 from datetime import datetime
 from typing import Any, cast
@@ -155,11 +156,17 @@ async def _revise_plan(ctx: ToolContext, arguments: Args) -> Args:
     saved = await plans.show(ctx.session, ctx.user_id, _text(arguments, "plan"))
     key = _text(arguments, "task", need=True).casefold()
     tasks = saved["tasks"]
-    found = [t for t in tasks if key == t["key"]] or [
-        t for t in tasks if key in t["title"].casefold()
-    ]
-    if len(found) != 1:
-        raise ServiceError("Use plans.show and give one task key from that plan.")
+    words = [w for w in re.findall(r"[a-z0-9]+", key) if w not in {"the", "my", "task"}]
+    found = (
+        [t for t in tasks if key == t["key"]]
+        or [t for t in tasks if key in t["title"].casefold()]
+        or [t for t in tasks if words and all(w in t["title"].casefold() for w in words)]
+    )
+    if not found:
+        raise ServiceError(f"No task in that plan matches “{key}”.")
+    if len(found) > 1:
+        titles = "; ".join(t["title"] for t in found[:5])
+        raise ServiceError(f"{len(found)} tasks match “{key}”: {titles}. Which one?")
     changes = {k: arguments[k] for k in ("due", "title", "priority") if k in arguments}
     if not changes:
         raise ServiceError("Give a new due date, title or priority.")
