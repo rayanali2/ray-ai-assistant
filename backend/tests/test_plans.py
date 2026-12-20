@@ -1,14 +1,20 @@
+import json
 import uuid
 from datetime import datetime
 
 import pytest
 
 from ray.core import plans
-from ray.domain.enums import TaskPriority, TaskStatus
+from ray.core.events import ApprovalEvent, TokenEvent, TraceStreamEvent
+from ray.core.orchestrator import Orchestrator
+from ray.db.models import Message
+from ray.domain.enums import Modality, TaskPriority, TaskStatus
 from ray.schemas import TaskUpdate
 from ray.services import job_service, task_service
 from ray.services.errors import ServiceError
 from ray.tools.manager import ToolContext, get_manager
+from tests.fakes import FakeProvider
+from tests.test_orchestrator import _collect, _orchestrator, _registry, _request
 
 EXAM = {
     "title": "Winter break",
@@ -88,3 +94,83 @@ async def test_handed_off_tasks_are_not_already_done(session, user_id):
             session, user_id, task.id, TaskUpdate(status=TaskStatus.DONE)
         )
     assert (await plans.show(session, user_id))["status"] == "done"
+
+
+@pytest.mark.parametrize("scenario", ["failed", "skipped", "saved"])
+async def test_confirmation_is_the_same_on_screen_in_speech_and_in_history(
+    session, user_id, scenario
+):
+    routing = (
+        {}
+        if scenario == "skipped"
+        else {"plans.save": EXAM if scenario == "saved" else {"tasks": []}}
+    )
+    model = FakeProvider(["I have sa", "ved a plan."], tool_routing=routing)
+    events = await _collect(
+        _orchestrator(model), session, _request(user_id, "Turn this into a plan")
+    )
+    text = "".join(e.text for e in events if isinstance(e, TokenEvent))
+    done = events[-1]
+    message = await session.get(Message, done.message_id)
+    assert text == done.speech_text == message.content == message.speech_text
+    cards = [p for e in message.trace["events"] for p in e.get("plans", [])]
+    if scenario == "saved":
+        assert "I saved" in text
+        assert cards == [await plans.show(session, user_id)]
+    else:
+        assert "saved" not in text and "save" in text
+        assert cards == []
+
+
+async def test_spoken_commands_follow_the_plan_without_starting_work(session, user_id):
+    saved = await get_manager().invoke(
+        ToolContext(session=session, user_id=user_id), "plans.save", EXAM
+    )
+    for words, status in [
+        ("Show my plan.", "draft"),
+        ("Change the exam task to Tuesday", "draft"),
+        ("Approve it", "approved"),
+        ("What is the status of my plan?", "approved"),
+        ("Start it", "approved"),
+    ]:
+        events = await _collect(
+            _orchestrator(FakeProvider()),
+            session,
+            _request(user_id, words, input_modality=Modality.VOICE),
+        )
+        current = await plans.show(session, user_id)
+        assert (current["plan"], current["status"]) == (saved.data["plan"], status)
+        if words == "Start it":
+            assert any(
+                isinstance(e, ApprovalEvent) and e.payload["plan"] == saved.data["plan"]
+                for e in events
+            )
+        else:
+            assert any(
+                isinstance(e, TraceStreamEvent) and e.detail.get("plans") == [current]
+                for e in events
+            )
+    assert current["version"] == 2
+    assert not await task_service.list_tasks(session, user_id)
+
+
+async def test_review_uses_authoritative_plan_for_delegate_and_pinned_account(
+    session, user_id, monkeypatch
+):
+    ctx = ToolContext(session=session, user_id=user_id, request="Have Claude review the plan")
+    manager = get_manager()
+    saved = await manager.invoke(ctx, "plans.save", EXAM)
+    registry = _registry(FakeProvider())
+    reviewer = FakeProvider(["Looks good."], name="claude_cli")
+    registry.register("claude_cli", reviewer)
+    monkeypatch.setattr("ray.tools.provider_tools.get_registry", lambda: registry)
+    args = {"providers": ["Claude"], "task": "Retyped, wrong tasks"}
+    result = await manager.invoke(ctx, "providers.ask", args)
+    assert result.ok
+    await _collect(Orchestrator(providers=registry), session, _request(user_id, ctx.request))
+    prompts = [call.messages[-1].content for call in reviewer.calls]
+    assert len(prompts) == 2
+    for prompt in prompts:
+        assert "Retyped" not in prompt and json.loads(prompt.splitlines()[-1]) == saved.data
+    missing = await manager.invoke(ctx, "providers.ask", {**args, "plan": str(uuid.uuid4())})
+    assert not missing.ok and len(reviewer.calls) == 2

@@ -1,0 +1,106 @@
+"""Keep spoken, streamed and stored plan confirmations tied to this turn's tools."""
+
+import re
+from collections.abc import AsyncIterator
+
+from ray.agents.base import AgentFinished, AgentToken
+from ray.agents.speech import to_speech
+from ray.core.events import TokenEvent
+from ray.tools.types import ToolResult
+
+
+def command(message: str) -> tuple[str, dict[str, object]] | None:
+    """Unambiguous follow-ups work even with a provider that cannot call tools."""
+    words = message.lower().strip().rstrip(".?!")
+    words = re.sub(r"^(?:hey ray,? |ray,? )?(?:please )?", "", words)
+    if re.fullmatch(
+        r"(?:show(?: me)?|what(?:'s| is) (?:the )?status of|status of) "
+        r"(?:my |the |our )?(?:latest |saved )?plan",
+        words,
+    ):
+        return "plans.show", {}
+    action = re.fullmatch(r"(approve|start) (?:it|(?:the |my |this )?plan)", words)
+    if action:
+        return "plans." + action[1], {}
+    change = re.fullmatch(
+        r"(?:change|move) (?:the |my )?(.+?) task to "
+        r"((?:mon|tues|wednes|thurs|fri|satur|sun)day|tomorrow|today|\d{4}-\d{2}-\d{2})",
+        words,
+    )
+    if change:
+        return "plans.revise", {"task": change[1], "due": change[2]}
+    return None
+
+
+_WRITES = {"plans.save", "plans.revise"}
+_PLAN = re.compile(r"\bplans?\b|\broadmap\b|\bbrain dump\b", re.I)
+_RECEIPT = re.compile(
+    r"\b(?:saved|stored|persisted|recorded|filed|logged|"
+    r"(?:added|updated|created|put|kept) [^.!?\n]{0,60}(?:plan|planner)|"
+    r"written to|in (?:your |the )?planner|on file|on record)\b",
+    re.I,
+)
+
+
+class Answer:
+    """A turn owns its own buffer. A later correction cannot unsay a streamed claim."""
+
+    def __init__(self, request: str, results: list[ToolResult]):
+        self.results = results
+        self.content = ""
+        self.speech = ""
+        self.planning = bool(_PLAN.search(request))
+        self.sent = ""
+
+    async def stream(self, events: AsyncIterator[object]) -> AsyncIterator[TokenEvent]:
+        hold = self.planning
+        async for event in events:
+            if isinstance(event, AgentToken):
+                self.content += event.text
+                # Keep ordinary replies streaming. Hold possible receipts even when
+                # the model splits a word between chunks or calls the tool later.
+                hold = (
+                    hold
+                    or any(r.tool.startswith("plans.") for r in self.results)
+                    or bool(
+                        re.search(
+                            r"plan|sav|stor|persist|record|filed|logged|added|updated|created",
+                            self.content[-len(event.text) - 16 :],
+                            re.I,
+                        )
+                    )
+                )
+                if not hold:
+                    self.sent += event.text
+                    yield TokenEvent(text=event.text)
+            elif isinstance(event, AgentFinished):
+                self.content = event.content
+                self.speech = event.speech_text
+
+    def finish(self) -> str:
+        """Return only the unsent suffix. Failed calls never depend on model wording."""
+        writes = [r for r in self.results if r.tool in _WRITES]
+        plan_calls = [r for r in self.results if r.tool.startswith("plans.")]
+        response = ""
+        if writes:
+            last = writes[-1]
+            if last.ok and last.data.get("plan"):
+                response = f"I saved “{last.data['title']}” in Planner."
+            else:
+                response = f"I couldn't save the plan. {last.error}"
+        elif plan_calls and not self.content:
+            last = plan_calls[-1]
+            if last.status == "pending_approval":
+                response = "I need your confirmation to start this plan."
+            elif last.ok:
+                response = f"“{last.data['title']}” is {last.data['status']}."
+            else:
+                response = last.error
+        elif (self.planning or plan_calls or _PLAN.search(self.content)) and (
+            _RECEIPT.search(self.content) or _RECEIPT.search(self.speech)
+        ):
+            response = "I didn't save a plan this turn."
+        if response:
+            self.content = (self.sent + "\n\n" if self.sent else "") + response
+            self.speech = to_speech(self.content)
+        return self.content[len(self.sent) :]

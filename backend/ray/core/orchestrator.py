@@ -29,7 +29,7 @@ from ray.agents.planning import PlanningAgent
 from ray.agents.research import ResearchAgent
 from ray.agents.router import ExecutiveRouter, RoutingDecision
 from ray.config import Settings, get_settings
-from ray.core import addressing, routing
+from ray.core import addressing, plan_turn, plans, routing
 from ray.core.contracts import RayRequest, TraceEvent, TraceStage
 from ray.core.events import (
     ApprovalEvent,
@@ -66,6 +66,7 @@ from ray.services import (
     provider_service,
     space_service,
 )
+from ray.services.errors import ServiceError
 from ray.tools.manager import AgentToolbox, ToolContext, ToolManager, get_manager
 
 log = structlog.get_logger()
@@ -165,7 +166,6 @@ class Orchestrator:
         )
         self._tool_manager = tool_manager or get_manager()
         self._router = ExecutiveRouter(self._providers)
-        self._last_answer = ("", "")
 
     async def run(
         self, session: AsyncSession, request: RayRequest, user_name: str
@@ -273,7 +273,8 @@ class Orchestrator:
         agents_enabled = {
             a.name for a in await agent_service.list_agents(session, request.user_id) if a.enabled
         }
-        if asked:
+        command = plan_turn.command(request.message) if not address.named else None
+        if asked or command:
             specialists = RoutingDecision(agents=(), mode="explicit", reason=decision.reason)
         else:
             specialists = await self._router.decide(request.message, enabled=agents_enabled)
@@ -323,13 +324,16 @@ class Orchestrator:
         )
 
         agent_name = "executive"
-        content = ""
-        speech_text = ""
+        answer = plan_turn.Answer(request.message, toolbox.results)
         degradations: list[Degradation] = []
         agent: Any = None
 
         try:
-            if len(asked) > 1:
+            if command:
+                tool, arguments = command
+                await toolbox.call(tool, arguments, allowed=(tool,))
+                agent_name = "planning"
+            elif len(asked) > 1:
                 # Asked of several: they answer at the same time, then Ray reports back.
                 agent = ExecutiveAgent(
                     self._providers,
@@ -345,7 +349,7 @@ class Orchestrator:
                 if not any(answer["ok"] for answer in answers):
                     reasons = "; ".join(f"{a['provider']}: {a['error']}" for a in answers)
                     raise ProviderUnavailableError(reasons or result.error)
-                async for event in self._stream_agent_generator(
+                async for event in answer.stream(
                     agent.compose(
                         ctx,
                         [
@@ -366,30 +370,35 @@ class Orchestrator:
                     provider=self._providers.answering_provider,
                     composing=True,
                 )
-                content, speech_text = self._last_answer
-                missing = _unmentioned_failures(answers, content)
+                missing = _unmentioned_failures(answers, answer.content)
                 if missing:
-                    yield TokenEvent(text=f"\n\n{missing}")
-                    content, speech_text = f"{content}\n\n{missing}", f"{speech_text} {missing}"
+                    answer.content += f"\n\n{missing}"
+                    answer.speech += f" {missing}"
             elif not specialists.agents:
+                if asked and plans.review_requested(request.message):
+                    try:
+                        ctx.message = await plans.review_prompt(
+                            session, request.user_id, request.message
+                        )
+                    except ServiceError as exc:
+                        yield ErrorEvent(message=str(exc))
+                        return
                 agent = ExecutiveAgent(
                     self._providers,
                     temperature=self._settings.llm_temperature,
                     on_degrade=degradations.append,
                 )
                 with routing.following(decision):
-                    async for event in self._stream_agent(agent, ctx):
+                    async for event in answer.stream(agent.run(ctx)):
                         yield event
                 yield record("agent", agent=agent.name, provider=self._providers.answering_provider)
-                content, speech_text = self._last_answer
                 agent_name = agent.name
             elif not specialists.fan_out:
                 agent = _agent_instance(specialists.agents[0], self._providers, degradations.append)
                 with routing.following(decision):
-                    async for event in self._stream_agent(agent, ctx):
+                    async for event in answer.stream(agent.run(ctx)):
                         yield event
                 yield record("agent", agent=agent.name, provider=self._providers.answering_provider)
-                content, speech_text = self._last_answer
                 agent_name = agent.name
             else:
                 # Fan-out: specialists run without streaming, then Executive composes.
@@ -410,7 +419,7 @@ class Orchestrator:
                     temperature=self._settings.llm_temperature,
                     on_degrade=degradations.append,
                 )
-                async for event in self._stream_agent_generator(exec_agent.compose(ctx, outputs)):
+                async for event in answer.stream(exec_agent.compose(ctx, outputs)):
                     yield event
                 yield record(
                     "agent",
@@ -418,21 +427,23 @@ class Orchestrator:
                     provider=self._providers.answering_provider,
                     composing=True,
                 )
-                content, speech_text = self._last_answer
                 agent_name = "executive"
 
         except LLMError as exc:
             log.warning("orchestrator.provider_failed", error=str(exc), provider=exc.provider)
-            await self._finish_activity(
-                session, request, conversation.id, agent_name, started, success=False
-            )
-            yield ErrorEvent(
-                message=f"{label_for(exc.provider)} could not answer: {exc}"
-                if exc.provider
-                else str(exc),
-                retryable=exc.is_retryable,
-            )
-            return
+            # A provider can fail while summarising a committed save. Deliver the
+            # receipt (or the tool error) even when it cannot finish the prose.
+            if not any(r.tool in ("plans.save", "plans.revise") for r in toolbox.results):
+                await self._finish_activity(
+                    session, request, conversation.id, agent_name, started, success=False
+                )
+                yield ErrorEvent(
+                    message=f"{label_for(exc.provider)} could not answer: {exc}"
+                    if exc.provider
+                    else str(exc),
+                    retryable=exc.is_retryable,
+                )
+                return
 
         for failed, reason in dict.fromkeys((d.failed_provider, d.reason) for d in degradations):
             yield record(
@@ -442,9 +453,18 @@ class Orchestrator:
                 answered_by=self._providers.answering_provider,
             )
 
+        if remaining := answer.finish():
+            yield TokenEvent(text=remaining)
+        content, speech_text = answer.content, answer.speech
         if toolbox.results:
+            cards = {
+                str(r.data["plan"]): r.data
+                for r in toolbox.results
+                if r.ok and r.tool.startswith("plans.") and r.data.get("link")
+            }
             yield record(
                 "tool",
+                **({"plans": list(cards.values())} if cards else {}),
                 tools=[r.tool for r in toolbox.results],
                 statuses=[r.status for r in toolbox.results],
                 pending=[str(r.invocation_id) for r in toolbox.results if r.invocation_id],
@@ -500,24 +520,6 @@ class Orchestrator:
         await space_service.move(session, request.user_id, conversation_id, chosen)
         await session.commit()
         return chosen
-
-    async def _stream_agent(self, agent: Any, ctx: AgentContext) -> AsyncIterator[StreamEvent]:
-        async for event in self._stream_agent_generator(agent.run(ctx)):
-            yield event
-
-    async def _stream_agent_generator(
-        self, generator: AsyncIterator[object]
-    ) -> AsyncIterator[StreamEvent]:
-        content = ""
-        speech_text = ""
-        async for event in generator:
-            if isinstance(event, AgentToken):
-                yield TokenEvent(text=event.text)
-                content += event.text
-            elif isinstance(event, AgentFinished):
-                content = event.content
-                speech_text = event.speech_text
-        self._last_answer = (content, speech_text)
 
     async def _run_agent_silent(self, agent: Any, ctx: AgentContext) -> str:
         content = ""
