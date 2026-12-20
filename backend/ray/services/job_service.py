@@ -6,7 +6,7 @@ processes, or a double click, cannot both start it.
 
 import hashlib
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -71,14 +71,24 @@ async def get(session: AsyncSession, job_id: uuid.UUID, user_id: uuid.UUID | Non
     return job
 
 
-async def find(session: AsyncSession, user_id: uuid.UUID, words: str) -> Job:
-    """The one job someone means by a few words, or an id."""
+async def find(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    words: str,
+    fits: Callable[[Job], bool] | None = None,
+) -> Job:
+    """The one job someone means by a few words, or an id.
+
+    ``fits`` says which jobs the request could be about. They are looked at first.
+    """
     jobs = await recent(session, user_id, limit=50)
     wanted = words.strip().lower()
     matches = [j for j in jobs if str(j.id).startswith(wanted)] if len(wanted) >= 6 else []
     if not matches:
         terms = [term for term in wanted.split() if len(term) > 2]
         matches = [j for j in jobs if terms and all(t in j.title.lower() for t in terms)]
+    if fits is not None:
+        matches = [j for j in matches or jobs if fits(j)] or matches
     unfinished = [j for j in matches if j.state not in FINISHED]
     chosen = unfinished or matches
     if not words.strip():

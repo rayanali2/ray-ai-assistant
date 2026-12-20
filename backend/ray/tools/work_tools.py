@@ -291,8 +291,14 @@ async def _repair(ctx: ToolContext, arguments: Args) -> Args:
     return await start_job(ctx, "repair", arguments)
 
 
+def _ready(job: Any) -> bool:
+    checks = job.evidence.get("checks") or []
+    passed = bool(checks) and all(check.get("ok") for check in checks)
+    return job.kind == "repair" and job.state == "done" and passed
+
+
 async def _prepare_activate(ctx: ToolContext, arguments: Args) -> Args:
-    job = await job_service.find(ctx.session, ctx.user_id, _text(arguments, "job"))
+    job = await job_service.find(ctx.session, ctx.user_id, _text(arguments, "job"), _ready)
     evidence = job.evidence
     commit = str(evidence.get("commit") or "")
     if job.kind != "repair" or job.state not in FINISHED or not commit:

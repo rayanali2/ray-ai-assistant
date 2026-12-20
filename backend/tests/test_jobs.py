@@ -274,3 +274,16 @@ def test_programs_a_dead_ray_left_are_ended() -> None:
     finally:
         os.killpg(other.pid, signal.SIGKILL)
         other.wait()
+
+
+async def test_the_job_that_fits_the_request_is_the_one_meant(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    old = await make(session, user_id, key="old")
+    new = await make(session, user_id, key="new")
+    for job in (old, new):
+        await job_service.settle(session, job.id, "done")
+    found = await job_service.find(session, user_id, "parser", lambda job: job.id == old.id)
+    assert found.id == old.id
+    with pytest.raises(ServiceError, match="More than one"):
+        await job_service.find(session, user_id, "parser")
