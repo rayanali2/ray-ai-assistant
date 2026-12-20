@@ -207,6 +207,17 @@ async def test_your_own_tasks_keep_the_deadline_you_gave(
     }
 
 
+def test_a_date_the_person_gave_is_not_dropped() -> None:
+    said = "I must renew my passport by January 15 and buy shoes"
+    task = {"key": "passport", "title": "Renew passport"}
+    assert plans.lost_date(plans.parse(plan(tasks=[task])), said) == "by January 15"
+    dated = {**task, "due": "2027-01-15T23:59:00"}
+    assert plans.lost_date(plans.parse(plan(tasks=[dated])), said) == ""
+    worded = {**task, "detail": "Must be done by January 15."}
+    assert plans.lost_date(plans.parse(plan(tasks=[worded])), said) == ""
+    assert plans.lost_date(plans.parse(plan()), "let's plan on it, maybe later") == ""
+
+
 async def test_a_correction_is_a_new_version_of_the_same_plan(
     session: AsyncSession, user_id: uuid.UUID
 ) -> None:

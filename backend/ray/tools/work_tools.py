@@ -129,6 +129,8 @@ async def _save_plan(ctx: ToolContext, arguments: Args) -> Args:
     plan = await asyncio.to_thread(
         plans.parse, {k: v for k, v in arguments.items() if k != "replaces"}
     )
+    if lost := plans.lost_date(plan, ctx.request):
+        raise ServiceError(f"The user said “{lost}”. Put it in that task's due, then save again.")
     return await plans.save(
         ctx.session,
         ctx.user_id,

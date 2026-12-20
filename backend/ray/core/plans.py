@@ -4,6 +4,7 @@ Saving one starts nothing: thinking out loud must stay free. Starting it is appr
 once, with the tasks listed. From then on each task begins when those before it are done.
 """
 
+import re
 import uuid
 from datetime import datetime
 from typing import Any, Literal
@@ -84,6 +85,22 @@ class Plan(BaseModel):
             for key in free:
                 del left[key]
         return self
+
+
+_DATE = re.compile(
+    r"\b(?:by|due|before|until|on)\s+(?:next\s+|this\s+)?(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day"
+    r"|tomorrow|tonight|(?:jan|feb|mar|apr|may|june?|july?|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2})\b",
+    re.IGNORECASE,
+)
+
+
+def lost_date(plan: Plan, request: str) -> str:
+    """A date the person gave that no task has, neither as a deadline nor in its words."""
+    kept = " ".join(f"{task.title} {task.detail}" for task in plan.tasks).lower()
+    if any(task.due for task in plan.tasks):
+        return ""
+    said = (match[0] for match in _DATE.finditer(request))
+    return next((words for words in said if words.lower() not in kept), "")
 
 
 def parse(arguments: dict[str, object]) -> Plan:
