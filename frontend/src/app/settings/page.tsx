@@ -23,6 +23,7 @@ import { exportData, getDiagnostics, type Diagnostics } from "@/lib/system";
 import { getCurrentUser, updateCurrentUser, type User, type UserUpdate } from "@/lib/user";
 
 import { PolicyPanel } from "./policy-panel";
+import { VoicePanel } from "./voice-panel";
 
 const PROVIDER_LABELS: Record<string, string> = {
   github: "GitHub",
@@ -242,6 +243,8 @@ export default function SettingsPage() {
           </form>
         )}
       </Panel>
+
+      <VoicePanel />
 
       <PolicyPanel />
 

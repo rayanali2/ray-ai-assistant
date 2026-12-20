@@ -18,7 +18,16 @@ from ray.schemas import LimitRead, WorkspaceRead
 
 # Only wording that clearly means it. Anything else is conversation, and the model that
 # answers can still start work through a tool.
+_APPS = (
+    r"calculator|safari|chrome|finder|notes|reminders|calendar|music|spotify|mail|messages"
+    r"|preview|photos|pages|numbers|keynote|slack|discord|notion|obsidian|xcode|maps|app"
+)
 _WORDING: tuple[tuple[Intent, str], ...] = (
+    (
+        "act",
+        rf"\b(?:open|launch|start|quit|close|click|type|press|switch to)\b[^.?!]{{0,40}}"
+        rf"\b(?:{_APPS})\b|\bon (?:my|the|this) (?:mac|computer|laptop|screen)\b",
+    ),
     (
         "coordinate",
         r"\b(?:have|ask|tell|get|let|give|hand|send|use)\b[^.?!]{0,80}\b(?:first\s?mate|codevisor)\b",
@@ -32,7 +41,9 @@ _WORDING: tuple[tuple[Intent, str], ...] = (
         "plan",
         r"\bbrain\s?dump\b|\b(?:make|write|draft|build|create|give me|need|work out)\s+"
         r"(?:me\s+)?(?:a|an|the|my)\s+(?:[\w-]+\s+){0,3}(?:plan|roadmap|strategy)\b"
-        r"|\bplan (?:out|this|how)\b|\bhelp me (?:plan|prioriti[sz]e)\b",
+        r"|\bplan (?:out|this|how)\b|\bhelp me (?:plan|prioriti[sz]e)\b"
+        r"|\b(?:make|turn|put|organi[sz]e)\s+(?:this|that|it|these|them|all of (?:this|that))\s+"
+        r"into\s+(?:a\s+)?(?:plan|schedule|to-?do list)\b",
     ),
     (
         "design",
@@ -83,7 +94,7 @@ def decide(
         wanted = {key: str(value) for key, value in workspace.preferences.items() if value}
         if wanted.get("provider") in BY_NAME:
             decision.provider, decision.model = wanted["provider"], wanted.get("model", "")
-            decision.pinned = True
+            decision.pinned, decision.model_said = True, bool(wanted.get("model"))
             decision.reason = f"Set for the {workspace.name} workspace."
         if wanted.get("effort"):
             decision.effort = wanted["effort"]
@@ -91,7 +102,7 @@ def decide(
     if address.named:
         named = address.named[0]
         decision.provider, decision.model = named.entry.name, named.model
-        decision.pinned = True
+        decision.pinned, decision.model_said = True, bool(named.model)
         decision.reason = f"You asked for {' and '.join(n.entry.label for n in address.named)}."
     elif selected in BY_NAME:
         if decision.provider != selected:
@@ -111,6 +122,7 @@ def decide(
 
 _KINDS: dict[Intent, str] = {
     "chat": "conversation",
+    "act": "using apps on this Mac",
     "plan": "planning",
     "design": "hard design and debugging",
     "code": "implementation",
@@ -151,8 +163,19 @@ async def settle(
     # Every provider that takes an effort has these three, so the list is not needed.
     if not decision.model and decision.effort in ("", "low", "medium", "high"):
         return decision
-    models = await registry.models(entry.name)
+    try:
+        models = await registry.models(entry.name)
+    except ProviderUnavailableError:
+        if decision.model_said:
+            raise
+        models = []
     model = exact_model(decision.model, models)
+    if model is None and not decision.model_said:
+        # A default route names a family. If this account cannot show it, its own default
+        # model does the work rather than nobody.
+        decision.reason += f" It did not list {decision.model}, so this uses its default model."
+        decision.model = ""
+        return decision
     if model is None:
         listed = ", ".join(info.id for info in models) or "none that it would list"
         raise ProviderUnavailableError(

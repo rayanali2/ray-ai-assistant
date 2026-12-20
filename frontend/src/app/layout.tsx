@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 
+import { ChatSession } from "@/components/chat-session";
 import { DesktopFrame } from "@/components/desktop-frame";
 
 import "./globals.css";
@@ -14,7 +15,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body className="antialiased"><DesktopFrame />{children}</body>
+      <body className="antialiased"><DesktopFrame /><ChatSession>{children}</ChatSession></body>
     </html>
   );
 }

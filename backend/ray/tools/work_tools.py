@@ -5,6 +5,8 @@ anything outside Ray, is shown first.
 """
 
 import asyncio
+import contextlib
+import re
 import uuid
 from datetime import datetime
 from typing import Any, cast
@@ -142,10 +144,38 @@ async def _save_plan(ctx: ToolContext, arguments: Args) -> Args:
     )
 
 
+async def _show_plan(ctx: ToolContext, arguments: Args) -> Args:
+    return await plans.show(ctx.session, ctx.user_id, _text(arguments, "plan"))
+
+
+async def _approve_plan(ctx: ToolContext, arguments: Args) -> Args:
+    return await plans.approve(ctx.session, ctx.user_id, _text(arguments, "plan"))
+
+
+async def _revise_plan(ctx: ToolContext, arguments: Args) -> Args:
+    saved = await plans.show(ctx.session, ctx.user_id, _text(arguments, "plan"))
+    key = _text(arguments, "task", need=True).casefold()
+    tasks = saved["tasks"]
+    words = [w for w in re.findall(r"[a-z0-9]+", key) if w not in {"the", "my", "task"}]
+    found = (
+        [t for t in tasks if key == t["key"]]
+        or [t for t in tasks if key in t["title"].casefold()]
+        or [t for t in tasks if words and all(w in t["title"].casefold() for w in words)]
+    )
+    if not found:
+        raise ServiceError(f"No task in that plan matches “{key}”.")
+    if len(found) > 1:
+        titles = "; ".join(t["title"] for t in found[:5])
+        raise ServiceError(f"{len(found)} tasks match “{key}”: {titles}. Which one?")
+    changes = {k: arguments[k] for k in ("due", "title", "priority") if k in arguments}
+    if not changes:
+        raise ServiceError("Give a new due date, title or priority.")
+    found[0].update(changes)
+    return await _save_plan(ctx, {**saved, "replaces": saved["plan"]})
+
+
 async def _prepare_plan(ctx: ToolContext, arguments: Args) -> Args:
-    job = await job_service.find(ctx.session, ctx.user_id, _text(arguments, "plan"))
-    if job.kind != "plan":
-        raise ServiceError("That is a job, not a plan.")
+    job = await job_service.find_plan(ctx.session, ctx.user_id, _text(arguments, "plan"))
     if job.contract.get("started"):
         raise ServiceError("That plan has already been started.")
     return {
@@ -180,9 +210,14 @@ async def _start_plan(ctx: ToolContext, arguments: Args) -> Args:
 
 async def _engineering(_: ToolContext, __: Args) -> Args:
     mate, visor = FirstMate(), Codevisor()
-    ready, visible = await asyncio.gather(mate.ready(), visor.status())
+    ready, visible, opened = await asyncio.gather(mate.ready(), visor.status(), mate.session_open())
     report: Args = {
-        "firstmate": {"detail": ready.detail, "running": ready.receiving},
+        "firstmate": {
+            "detail": ready.detail
+            if ready.receiving or not opened
+            else "FirstMate is open and idle. Give it work with engineering.delegate.",
+            "running": ready.receiving or opened,
+        },
         "codevisor": {"detail": visible.detail, "running": visible.running},
     }
     if ready.installed:
@@ -190,6 +225,15 @@ async def _engineering(_: ToolContext, __: Args) -> Args:
     if visible.running:
         report["codevisor_agents"] = await visor.agents()
     return report
+
+
+async def _project_place(name: str) -> dict[str, str]:
+    """The project's own folder and git remote, so that whoever gets the work needs no guess."""
+    path = await asyncio.to_thread(workspace_service.find, name)
+    remote = ""
+    with contextlib.suppress(ServiceError):
+        remote = (await workspace_service.git_output(path, "remote", "get-url", "origin")).strip()
+    return {"project": path.name, "path": str(path), "remote": remote}
 
 
 async def _prepare_delegate(ctx: ToolContext, arguments: Args) -> Args:
@@ -213,10 +257,17 @@ async def _prepare_delegate(ctx: ToolContext, arguments: Args) -> Args:
         if not harness:
             raise ServiceError(f"Codevisor has no agent for {label_for(provider)}.")
         note = f"{label_for(provider)} does it, in a worktree of its own."
+    project = _text(arguments, "project", need=True)
+    if to == "firstmate":
+        where = await _project_place(project)
+    else:  # Codevisor has its own list of projects, and finds the name in it.
+        where = {"project": project, "path": "", "remote": ""}
     return {
         "to": to,
         "title": _text(arguments, "title", need=True)[:120],
-        "project": _text(arguments, "project", need=True),
+        "project": where["project"],
+        "project_path": where["path"],
+        "remote": where["remote"],
         "task": _text(arguments, "task", need=True),
         "acceptance": arguments.get("acceptance") or [],
         "constraints": arguments.get("constraints") or [],
@@ -235,8 +286,10 @@ async def _delegate(ctx: ToolContext, arguments: Args) -> Args:
 
 async def _prepare_firstmate(ctx: ToolContext, _: Args) -> Args:
     mate = FirstMate()
-    if (await mate.ready()).receiving:
-        raise ServiceError("FirstMate is already running.")
+    if (await mate.ready()).receiving or await mate.session_open():
+        raise ServiceError(
+            "FirstMate is already open. Give it the work with engineering.delegate; Ray wakes it."
+        )
     # It is opened in Claude Code, so a route to anything else keeps Claude's own defaults.
     route = (await policy_service.read(ctx.session, ctx.user_id)).routes.get("coordinate")
     claude = route is not None and route.provider.startswith("claude_")
@@ -466,6 +519,7 @@ _TASK = _schema(
         "request. worker: one contained change by one coding provider.",
         enum=["you", "firstmate", "worker"],
     ),
+    priority=_about("Normal unless specified.", enum=["high", "normal", "low"]),
     due=_about(
         "The date and time it must be done by, in ISO form, whenever the user gave one, "
         "as in 'by Friday'. 23:59 when only a day was said."
@@ -475,6 +529,8 @@ _TASK = _schema(
     depends_on={**_LIST, "description": "Keys of the tasks that must be done first."},
     acceptance={**_LIST, "description": "What must be true when it is done."},
 )
+
+_PLAN = _about("Plan id or title. Omit for the latest plan.")
 
 WORK_TOOLS: tuple[Tool, ...] = (
     Tool(
@@ -554,10 +610,35 @@ WORK_TOOLS: tuple[Tool, ...] = (
         handler=_save_plan,
     ),
     Tool(
+        name="plans.show",
+        description="Show a plan, its current status, tasks and deadlines.",
+        parameters=_schema(plan=_PLAN),
+        handler=_show_plan,
+    ),
+    Tool(
+        name="plans.revise",
+        description="Change one task on an unstarted plan. Other tasks and fields stay intact.",
+        parameters=_schema(
+            "task",
+            plan=_PLAN,
+            task=_about("Task key or part of its title."),
+            title=_STRING,
+            due=_about("ISO date or time. Empty clears it."),
+            priority=_about("", enum=["high", "normal", "low"]),
+        ),
+        handler=_revise_plan,
+    ),
+    Tool(
+        name="plans.approve",
+        description="Mark a plan approved when explicitly asked. Starts nothing.",
+        parameters=_schema(plan=_PLAN),
+        handler=_approve_plan,
+    ),
+    Tool(
         name="plans.start",
         description="Carry out a saved plan, once the user wants it done rather than "
         "discussed. Asks the user first.",
-        parameters=_schema(plan=_about("An id, or words from its title.")),
+        parameters=_schema(plan=_PLAN),
         handler=_start_plan,
         prepare=_prepare_plan,
         side_effect=True,

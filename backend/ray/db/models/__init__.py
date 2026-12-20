@@ -9,6 +9,14 @@ from ray.db.models.conversation import Conversation, Message
 from ray.db.models.integration import Integration
 from ray.db.models.learning import LearningRecord
 from ray.db.models.memory import Memory
+from ray.db.models.planner import (
+    PlannerCourse,
+    PlannerHabit,
+    PlannerHabitLog,
+    PlannerRoutineItem,
+    PlannerRoutineLog,
+    PlannerStudySession,
+)
 from ray.db.models.project import Project
 from ray.db.models.provider import ProviderCall, ProviderLimit
 from ray.db.models.task import Task
@@ -27,6 +35,12 @@ __all__ = [
     "LearningRecord",
     "Memory",
     "Message",
+    "PlannerCourse",
+    "PlannerHabit",
+    "PlannerHabitLog",
+    "PlannerRoutineItem",
+    "PlannerRoutineLog",
+    "PlannerStudySession",
     "Project",
     "ProviderCall",
     "ProviderLimit",

@@ -11,7 +11,7 @@ from typing import Any
 from ray.integrations import instinct
 from ray.integrations.browser import Browser
 from ray.integrations.gmail import MAX_RESULTS, Gmail
-from ray.integrations.mac import ACTIONS, Mac, refuse
+from ray.integrations.mac import ACTIONS, Mac, arithmetic, refuse
 from ray.integrations.outside import untrusted
 from ray.services.errors import ServiceError
 from ray.tools.manager import Tool, ToolContext
@@ -85,6 +85,27 @@ async def _email_draft(_: ToolContext, arguments: Args) -> Args:
 async def _mac_apps(_: ToolContext, __: Args) -> Args:
     apps = await Mac().apps()
     return {"apps": apps, "count": len(apps)}
+
+
+async def _mac_installed(_: ToolContext, arguments: Args) -> Args:
+    apps = await Mac().installed(_line(arguments, "name", limit=100))
+    return {"apps": apps, "count": len(apps)}
+
+
+async def _prepare_calculate(_: ToolContext, arguments: Args) -> Args:
+    plain, _answer = arithmetic(_line(arguments, "sum", need=True, limit=80))
+    return {"sum": plain}
+
+
+async def _mac_calculate(_: ToolContext, arguments: Args) -> Args:
+    done = await Mac().calculate(_line(arguments, "sum", need=True, limit=80))
+    verified = done["verified"]
+    return {
+        **done,
+        "say": f"Calculator shows {done['shown']}."
+        if verified
+        else f"Calculator shows {done['shown']}, but {done['expected']} was expected.",
+    }
 
 
 async def _prepare_look(_: ToolContext, arguments: Args) -> Args:
@@ -248,10 +269,33 @@ PERSONAL_TOOLS: tuple[Tool, ...] = (
     ),
     Tool(
         name="mac.apps",
-        description="The apps that are open on this Mac. Use it to get an app's exact name.",
+        description="The apps that are RUNNING on this Mac right now. An app missing from this "
+        "list may still be installed: never say an app is not installed from this list. Use "
+        "mac.installed to find out, and mac.act with action open to start one.",
         parameters=_schema(),
         handler=_mac_apps,
         timeout_seconds=60,
+    ),
+    Tool(
+        name="mac.installed",
+        description="The apps INSTALLED on this Mac, running or not, searched by name in "
+        "/Applications, /System/Applications, ~/Applications and Spotlight. Use it before "
+        "saying that an app is missing, and to get an app's exact name.",
+        parameters=_schema(name=_about("Part of the app's name. Empty lists them all.")),
+        handler=_mac_installed,
+        timeout_seconds=30,
+    ),
+    Tool(
+        name="mac.calculate",
+        description="Work out a sum in the real Calculator app: opens it, presses the keys, "
+        "reads the number it shows and says whether that is right. Use this for 'open "
+        "Calculator and calculate ...'. Asks the user first.",
+        parameters=_schema("sum", sum=_about("The sum, such as 25 * 17 or (100 - 4) / 8.")),
+        handler=_mac_calculate,
+        prepare=_prepare_calculate,
+        side_effect=True,
+        summarise=lambda args: f"Open Calculator and work out {args.get('sum')}",
+        timeout_seconds=120,
     ),
     Tool(
         name="mac.look",
@@ -267,13 +311,14 @@ PERSONAL_TOOLS: tuple[Tool, ...] = (
     ),
     Tool(
         name="mac.act",
-        description="Do one thing in one open app: open it, click an element, type into a "
-        "field, press keys, or choose a menu item. Always asks the user first. Click and type "
-        "need element ids from mac.look. Never a screen position, never a password field.",
+        description="Do one thing in one app: open it (also when it is not running), click an "
+        "element, type into a field, press keys, or choose a menu item. Always asks the user "
+        "first. Click and type need element ids from mac.look. Never a screen position, never a "
+        "password field.",
         parameters=_schema(
             "app",
             "action",
-            app=_about("The app's name, from mac.apps."),
+            app=_about("The app's name, from mac.installed or mac.apps."),
             action=_about("", enum=list(ACTIONS)),
             target=_about(
                 "click: an element id or its label. type: the field's element id. "

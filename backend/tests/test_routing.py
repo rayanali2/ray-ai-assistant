@@ -244,3 +244,45 @@ def test_an_effort_below_everything_a_model_has_is_left_to_the_model() -> None:
     high_only = [ModelInfo(id="m", label="m", efforts=("high", "xhigh"), default=True)]
     assert routing.exact_effort("low", "m", high_only) == ""
     assert routing.exact_effort("turbo", "m", high_only) == ""
+
+
+async def test_a_default_model_the_account_does_not_list_falls_back_to_its_default() -> None:
+    from ray.core.routing import settle
+    from ray.domain.work import RouteDecision
+
+    class Empty:
+        async def models(self, name: str) -> list[object]:
+            return []
+
+    decision = RouteDecision(provider="codex_cli", model="astra", effort="low")
+    settled = await settle(decision, [], Empty())  # type: ignore[arg-type]
+    assert settled.model == "" and "default model" in settled.reason
+    pinned = RouteDecision(provider="codex_cli", model="astra", effort="low", model_said=True)
+    with pytest.raises(Exception, match="no model called astra"):
+        await settle(pinned, [], Empty())  # type: ignore[arg-type]
+
+
+def test_the_real_defaults_send_conversation_to_chatgpt_and_app_work_to_a_stronger_model() -> None:
+    from ray.domain import work
+
+    real = work.REAL_DEFAULT_ROUTES()  # type: ignore[attr-defined]
+    assert (real["chat"].provider, real["chat"].model) == ("codex_cli", "astra")
+    assert (real["act"].provider, real["act"].model) == ("codex_cli", "astra")
+    assert work.Policy().alternates["codex_cli"][0] == "claude_cli"
+
+
+@pytest.mark.parametrize(
+    ("said", "intent"),
+    [
+        ("Open Calculator on my Mac and calculate 25 times 17", "act"),
+        ("can you click the play button in Spotify", "act"),
+        ("what's the capital of France", "chat"),
+        ("open a pull request plan for me", "chat"),
+        ("Make that into a plan but don't start anything", "plan"),
+        ("can you turn all of this into a plan", "plan"),
+    ],
+)
+def test_app_work_is_recognised(said: str, intent: str) -> None:
+    from ray.core.routing import intent_of
+
+    assert intent_of(said) == intent

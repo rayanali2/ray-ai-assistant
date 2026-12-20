@@ -21,14 +21,15 @@ class AgentSpec:
     tools: tuple[str, ...] = field(default=())
 
 
+_PLANS = ("plans.save", "plans.show", "plans.revise", "plans.approve", "plans.start")
+
 _WORK = (
     "jobs.list",
     "jobs.control",
     "workspaces.list",
     "workspaces.save",
     "workspaces.open",
-    "plans.save",
-    "plans.start",
+    *_PLANS,
     "engineering.status",
     "engineering.delegate",
     "engineering.start_firstmate",
@@ -46,6 +47,8 @@ _PERSONAL = (
     "email.read",
     "email.draft",
     "mac.apps",
+    "mac.installed",
+    "mac.calculate",
     "mac.look",
     "mac.act",
     "browser.read",
@@ -97,8 +100,7 @@ AGENTS: dict[str, AgentSpec] = {
         display_name="Planning Agent",
         description="Tasks, deadlines, priorities, scheduling, and time blocking.",
         tools=(
-            "plans.save",
-            "plans.start",
+            *_PLANS,
             "jobs.list",
             "workspaces.list",
             "workspaces.open",

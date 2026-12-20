@@ -6,10 +6,15 @@ command runs; a secure text field is never typed into; and there are no screen
 coordinates and no whole-screen capture, only one named app's window and its elements.
 """
 
+import ast
+import asyncio
+import contextlib
 import json
+import operator
 import re
 import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from ray.integrations import command
@@ -30,7 +35,7 @@ _NEVER = (
     "usernotificationcenter", "uiagent", "universalaccess",
 )  # fmt: skip
 _SPECIAL = {"frontmost", "menubar", "all", "screen"}  # peekaboo's own words, not apps
-_ELEMENT_ID = re.compile(r"^[A-Za-z]{1,4}\d{1,5}$")
+_ELEMENT_ID = re.compile(r"^(?:[A-Za-z]{1,4}\d{1,5}|elem_\d{1,5})$")  # T3, or elem_7
 _COORDINATES = re.compile(r"^\s*\(?\s*-?\d+(?:\.\d+)?\s*[, ]\s*-?\d+(?:\.\d+)?\s*\)?\s*$")
 _CHORD = re.compile(r"^[A-Za-z0-9_+]+(?: [A-Za-z0-9_+]+)*$")
 _MODIFIERS = {"cmd", "command", "shift", "option", "alt", "ctrl", "control", "fn"}
@@ -139,6 +144,68 @@ def secure(element: dict[str, Any]) -> bool:
     )
 
 
+_APP_FOLDERS = (
+    "/Applications",
+    "/Applications/Utilities",
+    "/System/Applications",
+    "/System/Applications/Utilities",
+    "~/Applications",
+)
+_LIMIT_FOUND = 40
+
+
+def _app_files() -> list[tuple[str, str]]:
+    """Every app in the usual folders, as (name, path)."""
+    found: list[tuple[str, str]] = []
+    for folder in _APP_FOLDERS:
+        base = Path(folder).expanduser()
+        if base.is_dir():
+            found += [(p.stem, str(p)) for p in sorted(base.glob("*.app"))]
+    return found
+
+
+def _same(query: str, name: str) -> bool:
+    wanted, other = re.sub(r"\W", "", query.lower()), re.sub(r"\W", "", name.lower())
+    return not wanted or wanted in other
+
+
+_KEYS = {
+    **{d: d for d in "0123456789"},
+    "+": "Add", "-": "Subtract", "*": "Multiply", "/": "Divide", ".": "Point",
+    "(": "Open Parenthesis", ")": "Close Parenthesis", "=": "Equals",
+}  # fmt: skip
+_OPERATIONS = {
+    ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+}  # fmt: skip
+
+
+def arithmetic(text: str) -> tuple[str, float]:
+    """The sum written plainly (25*17) and its answer, or why it cannot be one."""
+    plain = re.sub(r"\s+", "", text.replace("\u00d7", "*").replace("x", "*").replace("\u00f7", "/"))
+    plain = plain.replace("\u2212", "-").replace(",", "")
+    if not plain or len(plain) > 60 or not re.fullmatch(r"[0-9+\-*/().]+", plain):
+        raise ServiceError("Give a sum of numbers with + - x and / with brackets, such as 25 x 17.")
+
+    def value(node: ast.AST) -> float:
+        if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
+            return float(node.value)
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            return -value(node.operand)
+        if isinstance(node, ast.BinOp) and type(node.op) in _OPERATIONS:
+            return float(_OPERATIONS[type(node.op)](value(node.left), value(node.right)))
+        raise ServiceError("That is not a plain sum.")
+
+    try:
+        return plain, value(ast.parse(plain, mode="eval").body)
+    except (SyntaxError, ZeroDivisionError) as exc:
+        raise ServiceError("That is not a sum Ray can work out.") from exc
+
+
+def shown(value: str) -> str:
+    """A calculator's display without its invisible direction marks, spaces and commas."""
+    return re.sub(r"[\u200e\u200f\u202a-\u202e\s,]", "", value)
+
+
 class Mac:
     def __init__(self, binary: str | None = None) -> None:
         self.binary = binary or command.find("peekaboo")
@@ -165,6 +232,30 @@ class Mac:
                 continue  # Not mentioned at all, so there is nothing to be tempted by.
             found.append({"name": name, "bundle_id": bundle})
         return found
+
+    async def installed(self, query: str = "") -> list[dict[str, str]]:
+        """Apps that are on this Mac, running or not. ``apps`` lists only the running ones."""
+        found = {name.lower(): (name, path) for name, path in await asyncio.to_thread(_app_files)}
+        if query.strip():
+            with contextlib.suppress(ServiceError):
+                out = await command.run(
+                    [command.find("mdfind") or "/usr/bin/mdfind", "-name", query.strip()],
+                    seconds=10,
+                )
+                for line in out.out.splitlines():
+                    app = Path(line.strip())
+                    if app.suffix == ".app" and "/Contents/" not in line:
+                        found.setdefault(app.stem.lower(), (app.stem, str(app)))
+        rows: list[dict[str, str]] = []
+        for name, path in sorted(found.values()):
+            if not _same(query, name):
+                continue
+            try:
+                refuse(name)
+            except ServiceError:
+                continue  # Not mentioned at all, as in ``apps``.
+            rows.append({"name": name, "path": path})
+        return rows[:_LIMIT_FOUND]
 
     async def _see(self, app: str) -> Seen:
         """One app's window and its elements. The picture is deleted at once."""
@@ -217,8 +308,15 @@ class Mac:
             await self._peekaboo("app", "launch", app, "--foreground", "--wait-ready")
         except ServiceError:
             # A slow app can be open without Peekaboo having seen its window yet.
-            if app.lower() not in {known["name"].lower() for known in await self.apps()}:
-                raise
+            with contextlib.suppress(ServiceError):
+                if app.lower() in {known["name"].lower() for known in await self.apps()}:
+                    return f"{app} is open."
+            if not any(a["name"].lower() == app.lower() for a in await self.installed(app)):
+                raise ServiceError(
+                    f"{app} is not installed on this Mac: it is in none of /Applications, "
+                    "/System/Applications or ~/Applications, and Spotlight does not know it."
+                ) from None
+            raise
         return f"{app} is open."
 
     async def _click(self, app: str, target: str, text: str) -> str:
@@ -266,3 +364,61 @@ class Mac:
         flag = "--path" if ">" in target else "--item"
         await self._peekaboo("menu", "click", "--app", app, f"{flag}={target}")
         return f"Chose {target}."
+
+    async def calculate(self, expression: str) -> dict[str, object]:
+        """Work a sum out in the Calculator app, press by press, and read what it shows."""
+        plain, expected = arithmetic(expression)
+        await self._open("Calculator", "", "")
+        try:
+            steps = [_KEYS[c] for c in plain] + ["Equals"]
+        except KeyError as exc:
+            raise ServiceError(f"Calculator has no button for {exc.args[0]}.") from exc
+        seen = await self._settled("Calculator")
+        for step in ["All Clear", *steps]:
+            # Each press changes the window, and Peekaboo wants a fresh look before the next.
+            buttons = {
+                str(e.get("label") or e.get("description")): str(e["id"])
+                for e in seen.elements
+                if e.get("role") == "button" and e.get("id")
+            }
+            name = "Clear" if step == "All Clear" and step not in buttons else step
+            if name not in buttons:
+                if step == "All Clear":
+                    continue
+                raise ServiceError(f"Calculator has no button called {step}.")
+            await self._peekaboo("click", "--on", buttons[name], *seen.to())
+            if step != "Equals":
+                seen = await self._settled("Calculator")
+        await asyncio.sleep(0.4)
+        display = await self._display()
+        want = f"{expected:.10g}"
+        return {
+            "app": "Calculator",
+            "expression": plain,
+            "shown": display,
+            "expected": want,
+            "verified": display == want,
+        }
+
+    async def _settled(self, app: str) -> Seen:
+        """The window, once a freshly opened app has one that can be looked at."""
+        for attempt in range(5):
+            try:
+                return await self._see(app)
+            except ServiceError as exc:
+                if attempt == 4 or not any(w in str(exc) for w in ("not found", "stale")):
+                    raise
+                await asyncio.sleep(1)
+        raise AssertionError("unreachable")
+
+    async def _display(self) -> str:
+        """The number the Calculator window shows now."""
+        seen = await self._settled("Calculator")
+        texts = [
+            (float((e.get("bounds") or {}).get("y") or 0), shown(str(e["value"])))
+            for e in seen.elements
+            if e.get("ax_role") == "AXStaticText" and e.get("value")
+        ]
+        if texts:
+            return max(texts)[1]  # The result is the lower line, under the sum as typed.
+        raise ServiceError("Calculator is open, but its number could not be read from the window.")

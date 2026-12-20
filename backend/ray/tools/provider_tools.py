@@ -81,9 +81,14 @@ def _task(arguments: dict[str, object]) -> str:
     return task
 
 
-async def _ask(_: ToolContext, arguments: dict[str, object]) -> dict[str, object]:
+async def _ask(ctx: ToolContext, arguments: dict[str, object]) -> dict[str, object]:
     task = _task(arguments)
     entries = _entries(arguments.get("providers"))
+    ref = str(arguments.get("plan") or arguments.get("plan_id") or "")
+    if ref or plans.review_requested(ctx.request) or plans.review_requested(task):
+        task = await plans.review_prompt(
+            ctx.session, ctx.user_id, ctx.request or "Review the plan.", ref
+        )
     results = await asyncio.gather(*(ask_provider(entry, task) for entry in entries))
     return {"results": list(results)}
 
@@ -180,7 +185,17 @@ async def start_job(
         key=job_service.request_key(str(ctx.invocation_id or uuid.uuid4())),
         contract={
             key: arguments[key]
-            for key in ("project", "task", "acceptance", "constraints", "errors", "base", "harness")
+            for key in (
+                "project",
+                "project_path",
+                "remote",
+                "task",
+                "acceptance",
+                "constraints",
+                "errors",
+                "base",
+                "harness",
+            )
             if arguments.get(key)
         },
         route=route if isinstance(route, dict) else {},
@@ -255,6 +270,7 @@ PROVIDER_TOOLS: tuple[Tool, ...] = (
                     "description": f"Any of: {_NAMES}.",
                 },
                 "task": _string("The question or task, complete enough to stand on its own."),
+                "plan": _string("For a plan review, give the plan id or latest."),
             },
             "required": ["providers", "task"],
         },

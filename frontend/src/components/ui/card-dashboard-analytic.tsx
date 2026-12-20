@@ -1,7 +1,9 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
+import { Activity, BookOpen, CheckCircle2, Flame, Minus, TrendingDown, TrendingUp, X } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 
+import type { AnalyticBalanceCard } from "@/lib/planner";
 import { compact, weekOverWeek, type Usage } from "@/lib/providers";
 import { cn } from "@/lib/utils";
 
@@ -108,6 +110,214 @@ export function CardDashboardAnalytic({ usage, labels, className }: {
             })}
           </tbody>
         </table>
+      )}
+    </div>
+  );
+}
+
+/*
+ * Adapted from 21st.dev @admin-pstzxid/card-dashboard-analytic (Appendix A).
+ * Keeps the flush-left Liquid Matte SVG badge, staggered wave numeric transitions,
+ * status trend pills, and interactive expandable 7-period dot-matrix Statistical
+ * Balance panel, adapted to Ray's emerald-moss personal planner palette and real data.
+ * Zero extra npm dependencies; uses local typography and respects prefers-reduced-motion.
+ */
+
+function LiquidMatteBadge({
+  label,
+  compactMode = false,
+}: {
+  label: string;
+  compactMode?: boolean;
+}) {
+  const uid = useId().replaceAll(":", "");
+  const badgeRef = useRef<HTMLSpanElement>(null);
+  const [dims, setDims] = useState({ w: 168, h: 30 });
+
+  const measure = useCallback(() => {
+    if (!badgeRef.current) return;
+    const { offsetWidth, offsetHeight } = badgeRef.current;
+    if (offsetWidth > 0 && offsetHeight > 0) setDims({ w: offsetWidth, h: offsetHeight });
+  }, []);
+
+  useEffect(() => {
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [measure, label, compactMode]);
+
+  const flare = 14;
+  const totalH = dims.h + flare * 2;
+  const r = dims.h / 2;
+  const gradId = `pl-lmb-grad-${uid}`;
+  const sheenId = `pl-lmb-sheen-${uid}`;
+
+  const pathD = [
+    `M 0 0`,
+    `Q 0 ${flare} ${flare} ${flare}`,
+    `L ${Math.max(flare + 4, dims.w - r)} ${flare}`,
+    `A ${r} ${r} 0 0 1 ${Math.max(flare + 4, dims.w - r)} ${flare + dims.h}`,
+    `L ${flare} ${flare + dims.h}`,
+    `Q 0 ${flare + dims.h} 0 ${totalH}`,
+    `Z`,
+  ].join(" ");
+
+  return (
+    <span
+      ref={badgeRef}
+      className={cn("pl-lmb", compactMode && "pl-lmb-compact")}
+    >
+      <svg
+        className="pl-lmb-shape"
+        viewBox={`0 0 ${dims.w} ${totalH}`}
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#13261d" />
+            <stop offset="52%" stopColor="#09130e" />
+            <stop offset="100%" stopColor="#102018" />
+          </linearGradient>
+          <radialGradient id={sheenId} cx="22%" cy="22%" r="75%">
+            <stop offset="0%" stopColor="rgba(95,220,150,0.18)" />
+            <stop offset="48%" stopColor="rgba(95,220,150,0.03)" />
+            <stop offset="100%" stopColor="rgba(95,220,150,0)" />
+          </radialGradient>
+        </defs>
+        <path d={pathD} fill={`url(#${gradId})`} />
+        <path d={pathD} fill={`url(#${sheenId})`} />
+        <path
+          d={pathD}
+          fill="none"
+          className="pl-lmb-stroke"
+          strokeWidth="1"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+      {label}
+    </span>
+  );
+}
+
+const DOT_ROWS = [4, 3, 2, 1, 0, -1, -2, -3, -4];
+
+function cardIcon(id: string) {
+  if (id === "consistency") return <Flame aria-hidden="true" />;
+  if (id === "tasks") return <CheckCircle2 aria-hidden="true" />;
+  if (id === "study") return <BookOpen aria-hidden="true" />;
+  return <Activity aria-hidden="true" />;
+}
+
+export function AnalyticBalanceDeck({
+  cards,
+  className,
+}: {
+  cards: AnalyticBalanceCard[];
+  className?: string;
+}) {
+  const [selected, setSelected] = useState<number | null>(0);
+  const focus = selected !== null ? cards[selected] ?? null : null;
+
+  return (
+    <div className={cn("pl-ab-deck", className)}>
+      <div className="pl-ab-grid" data-focused={selected !== null || undefined}>
+        {cards.map((card, idx) => {
+          const isSelected = selected === idx;
+          const isDimmed = selected !== null && selected !== idx;
+          return (
+            <button
+              key={card.id}
+              type="button"
+              aria-pressed={isSelected}
+              onClick={() => setSelected(isSelected ? null : idx)}
+              className={cn(
+                "pl-ab-card",
+                isSelected && "is-selected",
+                isDimmed && "is-dimmed",
+              )}
+            >
+              <div className="pl-ab-head">
+                <LiquidMatteBadge label={card.label} compactMode={selected !== null} />
+                <span className="pl-ab-icon">{cardIcon(card.id)}</span>
+              </div>
+
+              <div className="pl-ab-value">
+                <strong className="pl-dot-num">
+                  <WaveText text={card.value} />
+                  {card.suffix && <span className="pl-ab-suffix">{card.suffix}</span>}
+                </strong>
+              </div>
+
+              <div className="pl-ab-foot">
+                <span className="pl-ab-trend" data-status={card.status}>
+                  {card.status === "up" ? (
+                    <TrendingUp aria-hidden="true" />
+                  ) : card.status === "down" ? (
+                    <TrendingDown aria-hidden="true" />
+                  ) : (
+                    <Minus aria-hidden="true" />
+                  )}
+                  <WaveText text={card.trend} />
+                </span>
+                <small>{card.comparison}</small>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {focus && (
+        <section
+          key={focus.id}
+          className="pl-ab-panel"
+          aria-label={focus.balanceTitle}
+        >
+          <div className="pl-ab-panel-head">
+            <div className="pl-ab-panel-title">
+              <span className="pl-ab-led" aria-hidden="true" />
+              <h3>{focus.balanceTitle}</h3>
+            </div>
+            <button
+              type="button"
+              className="pl-ab-close"
+              aria-label="Close statistical balance"
+              onClick={() => setSelected(null)}
+            >
+              <X aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="pl-ab-matrix" role="img" aria-label={focus.balanceItems.map((item, i) => `${focus.periods[i]} ${item.number}`).join(", ")}>
+            {focus.balanceItems.map((item, colIdx) => (
+              <div key={colIdx} className="pl-ab-col">
+                {DOT_ROWS.map((rowVal) => {
+                  const isAxis = rowVal === 0;
+                  const state =
+                    item.level > 0 && rowVal > 0 && rowVal <= item.level
+                      ? "surplus"
+                      : item.level < 0 && rowVal < 0 && rowVal >= item.level
+                        ? "deficit"
+                        : item.level === 0 && isAxis
+                          ? "neutral"
+                          : isAxis
+                            ? "axis"
+                            : "off";
+                  return <span key={rowVal} className="pl-ab-dot" data-state={state} />;
+                })}
+              </div>
+            ))}
+          </div>
+
+          <div className="pl-ab-numbers">
+            {focus.balanceItems.map((item, colIdx) => (
+              <div key={colIdx} className="pl-ab-num-col" data-sign={item.level > 0 ? "pos" : item.level < 0 ? "neg" : "zero"}>
+                <span className="pl-dot-num">{item.number}</span>
+                <small>{focus.periods[colIdx]}</small>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );

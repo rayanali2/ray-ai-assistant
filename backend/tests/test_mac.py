@@ -296,3 +296,129 @@ def test_a_locked_mac_is_not_called_a_missing_permission() -> None:
     said = "Capture failed: Screen capture is unavailable while the macOS GUI session is locked."
     why = mac._why(command.Output(1, "", ""), {"error": {"message": said}})
     assert "locked" in why and "permission" not in why
+
+
+async def test_installed_finds_an_app_that_is_not_running(
+    peekaboo: Peekaboo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        mac, "_app_files", lambda: [("Calculator", "/System/Applications/Calculator.app"),
+                                    ("1Password 7", "/Applications/1Password 7.app")]
+    )  # fmt: skip
+    found = await Mac("peekaboo").installed("calc")
+    assert found == [{"name": "Calculator", "path": "/System/Applications/Calculator.app"}]
+    assert [a["name"] for a in await Mac("peekaboo").installed("")] == ["Calculator"]
+    assert await Mac("peekaboo").installed("1password") == []  # refused apps are not mentioned
+
+
+async def test_opening_an_app_that_is_not_installed_says_so(
+    peekaboo: Peekaboo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(mac, "_app_files", lambda: [])
+    peekaboo.failure = command.Output(1, "", "Application not found: Nope")
+    with pytest.raises(ServiceError, match="not installed"):
+        await Mac("peekaboo").act("Nope", "open", "", "")
+
+
+async def test_open_launches_an_installed_app_that_is_not_running(peekaboo: Peekaboo) -> None:
+    done = await Mac("peekaboo").act("Calculator", "open", "", "")
+    assert done["done"] == "Calculator is open."
+    assert peekaboo.ran("app")[0][1:4] == ["app", "launch", "Calculator"]
+
+
+@pytest.mark.parametrize(
+    ("text", "plain", "answer"),
+    [
+        ("25 \u00d7 17", "25*17", 425),
+        ("(100 \u2212 4) \u00f7 8", "(100-4)/8", 12),
+        ("1,000+2.5", "1000+2.5", 1002.5),
+    ],
+)
+def test_a_sum_is_read_plainly(text: str, plain: str, answer: float) -> None:
+    assert mac.arithmetic(text) == (plain, answer)
+
+
+@pytest.mark.parametrize("text", ["", "__import__('os')", "2**9", "1/0", "abc", "1+"])
+def test_only_plain_sums_are_accepted(text: str) -> None:
+    with pytest.raises(ServiceError):
+        mac.arithmetic(text)
+
+
+class CalculatorPeekaboo(Peekaboo):
+    """A Calculator whose window answers like the real one, and whose snapshots go stale."""
+
+    def __init__(self, *, shows: str) -> None:
+        super().__init__()
+        self.shows, self.keys, self.fresh = shows, [], True
+
+    async def __call__(self, argv: list[str], **_: object) -> command.Output:
+        words = argv[1:]
+        if words[0] == "see":
+            self.fresh = True
+            buttons = [
+                {"id": f"elem_{i}", "role": "button", "label": label}
+                for i, label in enumerate(
+                    ["All Clear", "Equals", "Multiply", *"0123456789"], start=10
+                )
+            ]
+            texts = [
+                {"id": "elem_1", "ax_role": "AXStaticText", "value": "\u200e25\u200e\u00d7\u200e17",
+                 "bounds": {"y": 92}},
+                {"id": "elem_2", "ax_role": "AXStaticText", "value": f"\u200e{self.shows}",
+                 "bounds": {"y": 122}},
+            ]  # fmt: skip
+            window = {"success": True, "data": {"snapshot_id": "S", "application_name":
+                      "Calculator", "ui_elements": [*buttons, *texts]}}  # fmt: skip
+            return command.Output(0, json.dumps(window), "")
+        if words[0] == "click":
+            assert self.fresh, "Peekaboo refuses a click on a snapshot that already drove one"
+            self.fresh = False
+            self.keys.append(words[2])
+        self.calls.append(argv)
+        return command.Output(0, json.dumps({"success": True, "data": {}}), "")
+
+
+async def test_calculate_presses_the_keys_and_checks_the_display(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = CalculatorPeekaboo(shows="425")
+    monkeypatch.setattr(command, "run", fake)
+    done = await Mac("peekaboo").calculate("25 \u00d7 17")
+    assert done["verified"] is True and done["shown"] == "425"
+    labels = {
+        "elem_10": "C",
+        "elem_11": "=",
+        "elem_12": "*",
+        **{f"elem_{13 + d}": str(d) for d in range(10)},
+    }
+    assert "".join(labels[k] for k in fake.keys) == "C25*17="
+
+
+async def test_calculate_does_not_claim_a_wrong_display_is_right(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(command, "run", CalculatorPeekaboo(shows="426"))
+    done = await Mac("peekaboo").calculate("25 \u00d7 17")
+    assert done["verified"] is False and done["shown"] == "426" and done["expected"] == "425"
+
+
+async def test_a_mac_without_the_permission_is_told_which_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = Peekaboo()
+    fake.failure = command.Output(1, "", "Accessibility permission is required")
+    monkeypatch.setattr(command, "run", fake)
+
+    async def found(_: Mac, name: str = "") -> list[dict[str, str]]:
+        return [{"name": "Calculator", "path": "/System/Applications/Calculator.app"}]
+
+    monkeypatch.setattr(Mac, "installed", found)  # CI machines have no Calculator
+    with pytest.raises(ServiceError, match="Accessibility permission"):
+        await Mac("peekaboo").calculate("1+1")
+
+
+async def test_installed_and_calculate_are_tools_and_the_running_list_says_what_it_is() -> None:
+    names = {t.name: t for t in PERSONAL_TOOLS}
+    assert "mac.installed" in names and "mac.calculate" in names
+    assert "RUNNING" in names["mac.apps"].description
+    assert "never say an app is not installed" in names["mac.apps"].description

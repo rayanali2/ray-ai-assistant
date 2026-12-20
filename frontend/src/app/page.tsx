@@ -1,5 +1,4 @@
-import { DashboardProvider } from "@/components/dashboard-context";
-import { Stage } from "@/components/stage";
+import { HomeSession } from "@/components/chat-session";
 import {
   getDashboard,
   getHealth,
@@ -10,21 +9,20 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export default async function HomePage({ searchParams }: { searchParams: Promise<{ conversation?: string | string[] }> }) {
-  const { conversation: wanted } = await searchParams;
+export default async function HomePage({ searchParams }: { searchParams: Promise<{ conversation?: string | string[]; resume?: string }> }) {
+  const { conversation: wanted, resume } = await searchParams;
   const named = typeof wanted === "string" ? wanted : undefined;
   const [health, dashboard, conversation] = await Promise.all([
     getHealth(),
     safeDashboard(),
-    getRecentConversation(named),
+    !named && resume === "new" ? null : getRecentConversation(named ?? resume),
   ]);
 
   if (dashboard === null) return <BackendUnavailable health={health} />;
 
   return (
-    <DashboardProvider health={health} user={dashboard.user}>
-      <Stage key={named} restored={conversation} reading={named !== undefined && conversation !== null} />
-    </DashboardProvider>
+    <HomeSession health={health} user={dashboard.user} restored={conversation}
+      reading={named !== undefined && conversation !== null} />
   );
 }
 

@@ -286,3 +286,22 @@ code { font-size: .92em; color: var(--ion); }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   .orbit-dots, .orbit-thread circle { display: none; }
 }
+
+/* A plan in the transcript is a snapshot. Its link opens the current version. */
+.plan-card {
+  --accent: var(--leaf, var(--ion));
+  margin: 10px 0; padding: 14px 18px; border-radius: 18px;
+  background: var(--card, #07161de8); border: 1px solid var(--edge, var(--line));
+  text-align: left; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere;
+}
+.plan-card header { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; }
+.plan-card h3, .plan-card h4, .plan-card b { font-weight: 560; }
+.plan-card header span { color: var(--accent); font-size: 13px; }
+.plan-card header span, .plan-card h4 { text-transform: capitalize; }
+.plan-card li, .plan-card h4 { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--edge, var(--line)); }
+.plan-card small { display: block; font-size: 13px; color: var(--soft, var(--ash)); }
+.plan-card [data-priority="high"] { color: var(--amber, var(--ember)); }
+.plan-card a { display: inline-flex; gap: 4px; align-items: center; margin-top: 12px; color: var(--accent); font-weight: 560; }
+.plan-card a:hover { text-decoration: underline; }
+.pl .plan-card { max-width: 780px; padding: 24px; }
+.pl .plan-card p { margin-top: 8px; white-space: pre-wrap; }

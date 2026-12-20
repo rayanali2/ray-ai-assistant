@@ -10,10 +10,11 @@ import contextlib
 import json
 import os
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ray.config import get_settings
+from ray.integrations.outside import scrub
 from ray.services.errors import ServiceError
 
 _SAVED_UNANNOUNCED = 3
@@ -44,6 +45,8 @@ class Progress:
     acknowledged: bool
     reply: str
     tasks: tuple[FleetTask, ...]
+    outcomes: tuple[tuple[str, str], ...] = ()
+    """What each finished worker reported: (task id, words)."""
 
 
 class FirstMate:
@@ -142,14 +145,65 @@ class FirstMate:
             ),
             self._json("fm-fleet-snapshot.sh", "--json", schema="fm-fleet-snapshot.v1"),
         )
+        outcomes = await asyncio.to_thread(self._outcomes, prefix)
         handled = [n for n in _rows(receipts, "handled") if n.get("id") == note]
         replies = [str(r.get("body", "")) for r in _rows(receipts, "replies") if r["id"] == note]
+        tasks = [
+            _task(row) for row in _rows(fleet, "tasks") if str(row.get("id")).startswith(prefix)
+        ]
+        # A worker that has finished leaves the fleet. What it found is in the outcome record.
+        tasks = [
+            replace(t, detail=outcomes[t.id]) if t.state == "done" and t.id in outcomes else t
+            for t in tasks
+        ]
+        known = {t.id for t in tasks}
+        tasks += [
+            FleetTask(name, "done", said, "", "", "", False)
+            for name, said in outcomes.items()
+            if name not in known
+        ]
         return Progress(
             acknowledged=bool(handled),
             reply=replies[-1] if replies else "",
-            tasks=tuple(
-                _task(row) for row in _rows(fleet, "tasks") if str(row.get("id")).startswith(prefix)
-            ),
+            tasks=tuple(tasks),
+            outcomes=tuple(sorted(outcomes.items())),
+        )
+
+    def _outcomes(self, prefix: str) -> dict[str, str]:
+        """What each finished worker of this job reported, from FirstMate's own record."""
+        if self.home is None:
+            return {}
+        found: dict[str, str] = {}
+        with contextlib.suppress(OSError):
+            for line in (self.home / "state" / "branch-outcomes.jsonl").read_text().splitlines():
+                with contextlib.suppress(ValueError, AttributeError):
+                    row = json.loads(line)
+                    name, said = str(row.get("task") or ""), str(row.get("summary") or "")
+                    if name.startswith(prefix) and said:
+                        found[name] = scrub(said, MAX_OUTCOME)
+        return found
+
+    async def session_open(self) -> bool:
+        """Whether the session Ray starts is there, idle or not."""
+        tmux = shutil.which("tmux")
+        return tmux is not None and await _tmux(tmux, "has-session", "-t", SESSION) is not None
+
+    async def wake(self, note: str) -> bool:
+        """Say a line in Ray's own FirstMate session, if it is waiting at its prompt.
+
+        FirstMate watches its inbox only from inside its own turns, so an idle session needs a
+        turn. Only the session Ray started is ever written to, and only when it is idle.
+        """
+        tmux = shutil.which("tmux")
+        if tmux is None:
+            return False
+        shown = await _tmux(tmux, "capture-pane", "-p", "-t", SESSION)
+        if shown is None or "esc to interrupt" in shown or "\u276f" not in shown:
+            return False
+        line = f"Ray saved a note in your inbox (id {note}). Read your inbox and go on with it."
+        return (
+            await _tmux(tmux, "send-keys", "-t", SESSION, "-l", line) is not None
+            and await _tmux(tmux, "send-keys", "-t", SESSION, "Enter") is not None
         )
 
     async def unfinished(self) -> list[str]:
@@ -204,6 +258,17 @@ class FirstMate:
 
 
 SESSION = "ray-firstmate"
+MAX_OUTCOME = 1500
+
+
+async def _tmux(tmux: str, *arguments: str) -> str | None:
+    process = await asyncio.create_subprocess_exec(
+        tmux, *arguments, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+    )
+    output, _ = await process.communicate()
+    return output.decode(errors="replace") if process.returncode == 0 else None
+
+
 _OPENING = (
     "Ray opened this session. Start it the usual way, then read your inbox and go on with "
     "what is there."

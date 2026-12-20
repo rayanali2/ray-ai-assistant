@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 
 import { AgentTrace } from "@/components/agent-trace";
 import { Markdown } from "@/components/markdown";
+import { PlanCard, plansIn } from "@/components/plan-card";
 import type { ChatMessage } from "@/hooks/use-chat";
 
 /** The written record of the conversation, newest at the bottom. */
@@ -41,6 +42,7 @@ export function MessageList({ messages, onRetry }: { messages: ChatMessage[]; on
                   )}
                 </p>
               )}
+              {plansIn(message.trace).map((plan) => <PlanCard key={plan.plan} plan={plan} />)}
               <AgentTrace trace={message.trace} durationMs={message.durationMs} />
             </>
           )}

@@ -73,6 +73,14 @@ class ToolUsingAgent(Agent, ABC):
     def system_prompt(self, ctx: AgentContext) -> str:
         prompt = load_prompt(self.prompt_name).replace("{user_name}", ctx.user_name)
         prompt += _HONEST
+        if "plans.save" in self.spec.tools:
+            prompt += (
+                "\n\nUse plans.save to keep a plan. Only confirm a save after success this turn. "
+                "Use plans.show for the current plan and its status, plans.revise to change "
+                "one task, plans.approve for approval without starting, and plans.start only "
+                "to request a start. Omit the plan id for the latest plan. When another "
+                "account reviews it, give providers.ask the plan id, never a rewritten copy."
+            )
         if ctx.workspace:
             prompt += f"\n\n## This workspace\n\n{ctx.workspace}"
         if ctx.memories:

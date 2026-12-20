@@ -1,6 +1,8 @@
 """Plans, and work that FirstMate or Codevisor does."""
 
+import asyncio
 import json
+import subprocess
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -44,6 +46,20 @@ esac""",
         patch.setattr(engineering, "FirstMate", lambda: FirstMate(root, root))
         patch.setattr("ray.tools.work_tools.FirstMate", lambda: FirstMate(root, root))
         patch.setattr(engineering, "WATCH_SECONDS", 0.02)
+        self.woken: list[str] = []
+
+        async def wake(_: FirstMate, note: str) -> bool:
+            self.woken.append(note)
+            return self.can_wake
+
+        self.can_wake = False  # a test must never type into a real tmux session
+        patch.setattr(FirstMate, "wake", wake)
+        self.open = False
+
+        async def session_open(_: FirstMate) -> bool:
+            return self.open
+
+        patch.setattr(FirstMate, "session_open", session_open)
 
     def _script(self, name: str, body: str) -> None:
         path = self.root / "bin" / name
@@ -233,14 +249,17 @@ async def test_a_correction_is_a_new_version_of_the_same_plan(
     assert job.evidence["versions"][0]["version"] == 1
 
 
-@pytest.mark.parametrize(
-    ("depends", "why"), [(["nothing"], "No such task"), (["ui"], "wait for each other")]
-)
-def test_a_plan_that_could_never_finish_is_refused(depends: list[str], why: str) -> None:
+def test_a_plan_that_could_never_finish_is_refused() -> None:
     broken = plan()
-    broken["tasks"][0]["depends_on"] = depends  # type: ignore[index]
-    with pytest.raises(ServiceError, match=why):
+    broken["tasks"][0]["depends_on"] = ["ui"]  # type: ignore[index]
+    with pytest.raises(ServiceError, match="wait for each other"):
         plans.parse(broken)
+
+
+def test_a_link_to_a_task_that_is_not_in_the_plan_is_dropped_not_fatal() -> None:
+    stray = plan()
+    stray["tasks"][0]["depends_on"] = ["nothing"]  # type: ignore[index]
+    assert plans.parse(stray).tasks[0].depends_on == []
 
 
 async def test_starting_a_plan_twice_makes_its_tasks_once(
@@ -366,3 +385,131 @@ async def test_codevisor_is_told_which_agent(
         {"to": "codevisor", "title": "t", "project": "quote-box", "task": "x", "agent": "Grok"},
     )
     assert shown["harness"] == harness
+
+
+def _git_repo(path: Path, remote: str) -> None:
+    for step in (["init", "-q"], ["remote", "add", "origin", remote]):
+        subprocess.run(["git", "-C", str(path), *step], check=True)
+
+
+async def test_firstmate_is_given_the_projects_folder_and_remote(
+    mate: Mate, tmp_path: Path, session: AsyncSession, user_id: uuid.UUID, monkeypatch
+) -> None:
+    repo = tmp_path / "repos" / "demo"
+    repo.mkdir(parents=True)
+    await asyncio.to_thread(_git_repo, repo, "https://example.com/demo.git")
+    monkeypatch.setattr(
+        "ray.services.workspace_service.projects", lambda settings=None: {"demo": repo}
+    )
+    mate.tell(ready=True)
+    ctx = ToolContext(session=session, user_id=user_id, request="inspect demo, two workers")
+    shown = await work_tools._prepare_delegate(
+        ctx,
+        {"to": "firstmate", "title": "Look", "project": "demo", "task": "Two workers, read only"},
+    )
+    assert shown["project_path"] == str(repo.resolve())
+    assert shown["remote"] == "https://example.com/demo.git"
+    job, _ = await job_service.create(
+        session, user_id, kind="firstmate", title="Look", request="inspect demo", key="k1",
+        contract={k: shown[k] for k in ("project", "project_path", "remote", "task")},
+        external_system="firstmate",
+    )  # fmt: skip
+    brief = engineering.firstmate_brief(Work(job, False))
+    assert str(repo.resolve()) in brief and "https://example.com/demo.git" in brief
+    assert "Two workers, read only" in brief and "Do not ask for the location" in brief
+
+
+def test_what_a_worker_reported_is_read_for_this_job_only_and_scrubbed(mate: Mate) -> None:
+    rows = [
+        {"seq": 1, "task": "ray-aaaa1111-a", "summary": "Fix x in a.py. api_key: abcdef123456"},
+        {"seq": 2, "task": "ray-bbbb2222-a", "summary": "Someone else's work"},
+        {"seq": 3, "task": "ray-aaaa1111-b", "summary": ""},
+    ]
+    state = mate.root / "state"
+    state.mkdir()
+    (state / "branch-outcomes.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\nnot json\n"
+    )
+    found = FirstMate(mate.root, mate.root)._outcomes("ray-aaaa1111")
+    assert list(found) == ["ray-aaaa1111-a"]
+    assert "abcdef123456" not in found["ray-aaaa1111-a"] and "Fix x" in found["ray-aaaa1111-a"]
+
+
+async def test_the_findings_of_finished_workers_reach_the_result(
+    mate: Mate, session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    job = await handed(session, user_id)
+    name = f"ray-{job.id.hex[:8]}"
+    (mate.root / "state").mkdir()
+    (mate.root / "state" / "branch-outcomes.jsonl").write_text(
+        "".join(json.dumps({"task": f"{name}-{k}", "summary": f"Improve {k}"}) + "\n" for k in "ab")
+    )
+    mate.tell(ready=True, note="n1", reply="Made two scouts.")
+    mate.tasks()  # the workers have gone from the fleet
+    work = Work(job, False)
+    work.external_id = "n1"
+    done = await engineering.follow_firstmate(work)
+    assert done.state == "done"
+    assert "Improve a" in done.result and "Improve b" in done.result
+    assert "Made two scouts." in done.result
+
+
+async def test_an_idle_firstmate_is_woken_once_and_the_job_says_what_happened(
+    mate: Mate, session: AsyncSession, user_id: uuid.UUID, monkeypatch
+) -> None:
+    monkeypatch.setattr(engineering, "WAKE_POLLS", 2)
+    mate.can_wake = True
+    job = await handed(session, user_id)
+    runner = following()
+    runner.start(job.id)
+    await runner.wait(job.id)
+    after = await reread(job.id)
+    assert len(mate.woken) == 1 and mate.woken[0] == after.external_id
+    assert after.state == "needs_you" and "woken but has not read it" in after.activity
+    assert after.evidence["woken"] is True
+
+
+async def test_a_firstmate_that_cannot_be_woken_is_not_called_started(
+    mate: Mate, session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    job = await handed(session, user_id)
+    runner = following()
+    runner.start(job.id)
+    await runner.wait(job.id)
+    after = await reread(job.id)
+    assert after.evidence["woken"] is False and after.state == "needs_you"
+    assert after.activity.startswith("Saved for FirstMate")
+
+
+@pytest.mark.parametrize(
+    ("pane", "typed"),
+    [("done\n\u276f \n", True), ("working\nesc to interrupt", False), ("no prompt here", False)],
+)
+async def test_wake_types_only_into_ray_own_idle_session(
+    monkeypatch: pytest.MonkeyPatch, pane: str, typed: bool
+) -> None:
+    from ray.integrations import firstmate
+
+    calls: list[tuple[str, ...]] = []
+
+    async def fake(_: str, *arguments: str) -> str | None:
+        calls.append(arguments)
+        return pane
+
+    monkeypatch.setattr(firstmate, "_tmux", fake)
+    monkeypatch.setattr(firstmate.shutil, "which", lambda _: "tmux")
+    assert await FirstMate(Path("/x"), Path("/x")).wake("n1") is typed
+    assert all(a[a.index("-t") + 1] == "ray-firstmate" for a in calls if "-t" in a)
+    assert any(a[0] == "send-keys" for a in calls) is typed
+
+
+async def test_an_open_idle_firstmate_is_given_work_not_started_again(
+    mate: Mate, session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    mate.open = True
+    ctx = ToolContext(session=session, user_id=user_id)
+    status = await get_manager().invoke(ctx, "engineering.status", {})
+    assert status.data["firstmate"]["running"] is True
+    assert "engineering.delegate" in status.data["firstmate"]["detail"]
+    start = await get_manager().invoke(ctx, "engineering.start_firstmate", {})
+    assert start.status == "failed" and "already open" in str(start.error)

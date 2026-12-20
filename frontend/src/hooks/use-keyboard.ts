@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 
 interface UseKeyboardShortcutsOptions {
+  enabled?: boolean;
   onFocus: () => void;
   onStop: () => void;
   onToggleArmed?: () => void;
@@ -26,11 +27,13 @@ function isTypingTarget(event: KeyboardEvent): boolean {
  * - `Cmd/Ctrl+Shift+L` toggles wake-word arming
  */
 export function useKeyboardShortcuts({
+  enabled = true,
   onFocus,
   onStop,
   onToggleArmed,
 }: UseKeyboardShortcutsOptions) {
   useEffect(() => {
+    if (!enabled) return;
     function handleKeyDown(event: KeyboardEvent) {
       const mod = event.metaKey || event.ctrlKey;
 
@@ -54,5 +57,5 @@ export function useKeyboardShortcuts({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onFocus, onStop, onToggleArmed]);
+  }, [enabled, onFocus, onStop, onToggleArmed]);
 }

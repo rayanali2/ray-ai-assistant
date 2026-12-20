@@ -10,6 +10,7 @@ import base64
 import contextlib
 import json
 import uuid
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 
 import structlog
@@ -22,15 +23,24 @@ from ray.core.orchestrator import Orchestrator
 from ray.domain.enums import Modality
 from ray.llm.catalog import CATALOG
 from ray.services import user_service, workspace_service
-from ray.voice.base import SpeechRequest, VoiceError
+from ray.voice.base import AudioChunk, SpeechRequest, VoiceError
+from ray.voice.providers import kokoro
+from ray.voice.providers.kokoro import KokoroTextToSpeech
 from ray.voice.providers.local import LocalSpeechToText, LocalTextToSpeech, LocalWakeWord
 
 log = structlog.get_logger()
 
 
+_shared: "VoiceManager | None" = None
+
+
 def _get_voice_manager() -> "VoiceManager":
-    """Global singleton; replaced by tests through ``manager`` parameter."""
-    return VoiceManager(get_settings())
+    """One manager per process, so the voice model is loaded once, not on every request."""
+    global _shared
+    settings = get_settings()
+    if _shared is None or _shared.settings is not settings:
+        _shared = VoiceManager(settings)
+    return _shared
 
 
 @dataclass
@@ -52,6 +62,9 @@ class VoiceManager:
         self.settings = settings or get_settings()
         self.stt = self._build_stt()
         self.tts = self._build_tts()
+        self.kokoro = KokoroTextToSpeech(
+            models_dir=self.settings.voice_models_dir, model_file=self.settings.kokoro_model
+        )
         self.wake = self._build_wake()
 
     def _build_stt(self) -> LocalSpeechToText:
@@ -68,8 +81,14 @@ class VoiceManager:
         )
 
     def _build_tts(self) -> LocalTextToSpeech:
+        """Piper: the fallback voice, and the one used when Kokoro is not installed."""
+        configured = self.settings.tts_voice
         return LocalTextToSpeech(
-            voice_path=self.settings.tts_voice,
+            voice_path=(
+                self.settings.tts_fallback_voice
+                if configured.startswith(kokoro.PREFIX)
+                else configured
+            ),
             length_scale=self.settings.tts_length_scale,
             voice_models_dir=self.settings.voice_models_dir,
         )
@@ -85,6 +104,9 @@ class VoiceManager:
     def info(self) -> VoiceCapabilities:
         stt_info = self.stt.info()
         tts_info = self.tts.info()
+        kokoro_info = self.kokoro.info()
+        if kokoro_info.ready:
+            tts_info = kokoro_info
         wake_info = self.wake.info()
         ready = stt_info.ready and tts_info.ready
         details = []
@@ -102,6 +124,41 @@ class VoiceManager:
             local_ready=ready,
             local_detail="; ".join(details) if details else "",
         )
+
+    def pick_voice(self, wanted: str | None = None) -> str:
+        """The voice to use: the one asked for, else the configured one."""
+        voice = wanted if wanted and wanted != "default" else self.settings.tts_voice
+        if voice.startswith(kokoro.PREFIX) and kokoro.voice_choice(voice) is None:
+            voice = kokoro.DEFAULT_VOICE
+        return voice
+
+    def voices(self) -> list[dict[str, object]]:
+        ready = self.kokoro.info().ready
+        return [
+            {"id": v.id, "label": v.label, "description": v.description, "ready": ready}
+            for v in kokoro.VOICES
+        ]
+
+    async def synthesize(self, request: SpeechRequest) -> AsyncIterator[AudioChunk]:
+        """Speak with Kokoro when it is installed and chosen, otherwise with Piper."""
+        voice = self.pick_voice(request.voice)
+        if voice.startswith(kokoro.PREFIX) and self.kokoro.info().ready:
+            request = SpeechRequest(
+                text=request.text, voice=voice, speed=request.speed, metadata=request.metadata
+            )
+            async for chunk in self.kokoro.synthesize(request):
+                yield chunk
+            return
+        async for chunk in self.tts.synthesize(request):
+            yield chunk
+
+    async def warm(self) -> None:
+        """Get the voice ready before the first answer, so it does not wait for model loading."""
+        try:
+            if self.pick_voice().startswith(kokoro.PREFIX):
+                await self.kokoro.warm()
+        except Exception as exc:  # warming is only an optimisation
+            log.warning("voice.warm_failed", error=str(exc))
 
     async def session(self, user_id: uuid.UUID) -> "VoiceSession":
         return VoiceSession(self, user_id)
@@ -125,9 +182,13 @@ class VoiceSession:
         self.conversation_id: uuid.UUID | None = None
         self.provider: str | None = None
         """Who the person picked to answer, if anyone."""
+        self.voice: str | None = None
+        """The voice the owner chose in Settings, if any."""
+        self._warm_task: asyncio.Task[None] | None = None
 
     async def run(self, websocket: WebSocket) -> None:
         await websocket.accept()
+        self._warm_task = asyncio.create_task(self.manager.warm())
         await self._send_state(websocket)
 
         try:
@@ -231,6 +292,8 @@ class VoiceSession:
         async with sessionmaker() as session:
             user = await user_service.get_user(session, self.user_id)
             user_name = user.name if user is not None else "Ray User"
+            chosen = user.preferences.get("tts_voice") if user is not None else None
+            self.voice = chosen if isinstance(chosen, str) else None
 
             orchestrator = Orchestrator(settings=self.manager.settings)
             request = RayRequest(
@@ -284,9 +347,9 @@ class VoiceSession:
             await self._send_state(websocket)
 
     async def _stream_tts(self, websocket: WebSocket, text: str) -> None:
-        request = SpeechRequest(text=text, voice="default")
+        request = SpeechRequest(text=text, voice=self.voice or "default")
         try:
-            async for chunk in self.manager.tts.synthesize(request):
+            async for chunk in self.manager.synthesize(request):
                 if chunk.data:
                     await self._send(
                         websocket,

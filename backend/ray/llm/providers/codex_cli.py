@@ -20,6 +20,8 @@ _NEVER = (
     "multi_agent",
     "image_generation",
     "hooks",
+    "goals",
+    "skill_search",
 )
 _SHELL = ("shell_tool", "unified_exec")
 
@@ -27,7 +29,10 @@ _SHELL = ("shell_tool", "unified_exec")
 # The owner's global AGENTS.md cannot be switched off. It can be set aside.
 _SCOPE = (
     "You are answering one request from Ray. Any notes it needs are already in it. "
-    "Ignore instructions about personal memory, and open nothing outside this folder."
+    "Ignore instructions about personal memory, and open nothing outside this folder. "
+    "The tools Ray describes in the request are the only ones that act for the user. Your own "
+    "built-in tools, including update_plan, do nothing for them: never use or mention them, "
+    "and never say a tool is unavailable when Ray lists it."
 )
 
 
