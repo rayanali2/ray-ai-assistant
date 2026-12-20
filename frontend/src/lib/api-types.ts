@@ -110,6 +110,43 @@ export interface paths {
         patch: operations["update_project_projects__project_id__patch"];
         trace?: never;
     };
+    "/planner/extract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Extract */
+        post: operations["extract_planner_extract_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/hear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hear
+         * @description Speech to text on this computer. The recording is not kept.
+         */
+        post: operations["hear_planner_hear_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks": {
         parameters: {
             query?: never;
@@ -1365,6 +1402,13 @@ export interface components {
              */
             workflows: components["schemas"]["WorkflowRead"][];
         };
+        /** ExtractRequest */
+        ExtractRequest: {
+            /** Text */
+            text: string;
+            /** Timezone */
+            timezone: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1385,6 +1429,11 @@ export interface components {
             diagnostics?: {
                 [key: string]: string;
             };
+        };
+        /** Heard */
+        Heard: {
+            /** Text */
+            text: string;
         };
         /** IntegrationCheck */
         IntegrationCheck: {
@@ -1868,6 +1917,30 @@ export interface components {
             progress?: number | null;
             /** Repo Url */
             repo_url?: string | null;
+        };
+        /** Proposal */
+        Proposal: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "task" | "event";
+            /** Title */
+            title: string;
+            /**
+             * When
+             * @default
+             */
+            when: string;
+            /** Start */
+            start?: string | null;
+            /** End */
+            end?: string | null;
+        };
+        /** Proposals */
+        Proposals: {
+            /** Proposals */
+            proposals: components["schemas"]["Proposal"][];
         };
         /**
          * ProviderRead
@@ -2698,6 +2771,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extract_planner_extract_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtractRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Proposals"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hear_planner_hear_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Heard"];
                 };
             };
         };

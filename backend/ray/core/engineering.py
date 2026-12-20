@@ -147,7 +147,12 @@ async def stop_firstmate(job_id: uuid.UUID, action: JobAction) -> None:
     mate = FirstMate()
     progress = await mate.progress(note, prefix_for(job_id))
     verb = "interrupt" if action == "pause" else "exit"
-    live = [task.id for task in progress.tasks if task.state not in ("done", "failed")]
+    live = [
+        task.id
+        for task in progress.tasks
+        # A worker whose window is gone has nothing left to stop.
+        if task.state not in ("done", "failed") and "target gone" not in task.detail
+    ]
     stopped = [task for task in live if await mate.control(task, verb)]
     word = "Pause" if action == "pause" else "Cancel"
     await mate.submit(

@@ -16,6 +16,7 @@ from ray.api.routes import (
     health,
     integrations,
     memory,
+    planner,
     projects,
     providers,
     system,
@@ -95,6 +96,7 @@ def create_app() -> FastAPI:
     app.include_router(user.router, dependencies=protected)
     app.include_router(dashboard.router, dependencies=protected)
     app.include_router(projects.router, dependencies=protected)
+    app.include_router(planner.router, dependencies=protected)
     app.include_router(tasks.router, dependencies=protected)
     app.include_router(agents.router, dependencies=protected)
     app.include_router(chat.router, dependencies=protected)

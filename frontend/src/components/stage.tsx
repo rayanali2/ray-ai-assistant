@@ -448,7 +448,7 @@ function Menu({ onClose, onNew, armed, onArm, wakeWord, local }: {
         </button>
       )}
       <hr />
-      {["Tasks", "Calendar", "Projects", "Memory", "Workflows", "Settings"].map((page) => (
+      {["Planner", "Tasks", "Calendar", "Projects", "Memory", "Workflows", "Settings"].map((page) => (
         <Link key={page} href={`/${page.toLowerCase()}`}>{page}</Link>
       ))}
       <p>{local ? "Your voice is handled on this Mac." : "Your browser turns speech into text, and may send the audio to its maker to do it."}</p>

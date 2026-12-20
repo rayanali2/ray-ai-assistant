@@ -397,6 +397,79 @@
         }
       }
     },
+    "/planner/extract": {
+      "post": {
+        "tags": [
+          "planner"
+        ],
+        "summary": "Extract",
+        "operationId": "extract_planner_extract_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtractRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Proposals"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/planner/hear": {
+      "post": {
+        "tags": [
+          "planner"
+        ],
+        "summary": "Hear",
+        "description": "Speech to text on this computer. The recording is not kept.",
+        "operationId": "hear_planner_hear_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Heard"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/tasks": {
       "get": {
         "tags": [
@@ -4038,6 +4111,28 @@
         "title": "ExportSnapshot",
         "description": "A complete, user-owned data export (docs/12, docs/13)."
       },
+      "ExtractRequest": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 12000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "timezone": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Timezone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "timezone"
+        ],
+        "title": "ExtractRequest"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -4089,6 +4184,19 @@
           "voice"
         ],
         "title": "HealthResponse"
+      },
+      "Heard": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "Heard"
       },
       "IntegrationCheck": {
         "properties": {
@@ -5296,6 +5404,77 @@
         },
         "type": "object",
         "title": "ProjectUpdate"
+      },
+      "Proposal": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "task",
+              "event"
+            ],
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "when": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "When",
+            "default": ""
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "title"
+        ],
+        "title": "Proposal"
+      },
+      "Proposals": {
+        "properties": {
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/Proposal"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Proposals"
+          }
+        },
+        "type": "object",
+        "required": [
+          "proposals"
+        ],
+        "title": "Proposals"
       },
       "ProviderRead": {
         "properties": {
