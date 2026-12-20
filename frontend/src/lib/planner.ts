@@ -224,9 +224,14 @@ export interface AnalyticBalanceCard {
   balanceItems: { level: number; number: string }[];
 }
 
-function trendOf(current: number, previous: number): { trend: string; status: "up" | "down" | "flat" } {
-  if (current === 0 && previous === 0) return { trend: "0%", status: "flat" };
-  if (previous === 0) return { trend: `+${current}`, status: "up" };
+function trendOf(
+  current: number,
+  previous: number,
+  unit = "",
+  formatValue?: (val: number) => string,
+): { trend: string; status: "up" | "down" | "flat" } {
+  if (current === 0 && previous === 0) return { trend: `0${unit || "%"}`, status: "flat" };
+  if (previous === 0) return { trend: `+${formatValue ? formatValue(current) : current}${unit}`, status: "up" };
   const pct = Math.round(((current - previous) / previous) * 100);
   if (pct > 0) return { trend: `+${pct}%`, status: "up" };
   if (pct < 0) return { trend: `${pct}%`, status: "down" };
@@ -255,7 +260,7 @@ export function buildAnalyticCards(days: PlannerDaySummary[]): AnalyticBalanceCa
   };
   const consNow = consistencyOf(recent);
   const consPrev = consistencyOf(prev);
-  const consTrend = trendOf(consNow, consPrev);
+  const consTrend = trendOf(consNow, consPrev, "%");
   const consBalance = recent.map((d) => {
     const total = d.habits_total + d.routines_total;
     if (total === 0) return { level: 0, number: "0%" };
@@ -314,7 +319,7 @@ export function buildAnalyticCards(days: PlannerDaySummary[]): AnalyticBalanceCa
       label: "Study & Focus",
       value: studyHours,
       suffix: "h",
-      ...trendOf(studyNow, studyPrev),
+      ...trendOf(studyNow, studyPrev, "h", (mins) => (mins / 60).toFixed(1)),
       comparison: "vs prior 7d",
       balanceTitle: "STATISTICAL BALANCE — FOCUS TIME",
       periods,

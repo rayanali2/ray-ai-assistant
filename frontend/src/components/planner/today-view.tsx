@@ -58,7 +58,13 @@ export function TaskList({
           <div>
             <b>{task.title}</b>
             <small>
-              {task.category && <span className="pl-tag">{task.category}</span>}
+              {task.category && (
+                <span className="pl-tag">
+                  {task.category.toLowerCase() === "gmi"
+                    ? "GMI"
+                    : task.category[0].toUpperCase() + task.category.slice(1)}
+                </span>
+              )}
               {task.deadline && (
                 <span data-late={isOverdue(task, now) || undefined}>
                   {isOverdue(task, now) ? "Late, was due " : "Due "}
