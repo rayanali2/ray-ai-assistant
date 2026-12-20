@@ -44,6 +44,18 @@ from ray.db.session import get_engine, get_sessionmaker
 from ray.main import create_app
 
 
+@pytest.fixture(autouse=True)
+def _no_outside_commands(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test may run peekaboo, the browser, `open` or anything else for real: it would
+    move the mouse, open a window or read the owner's data. A test that needs a command
+    gives ``command.run`` its own stand-in."""
+
+    async def refuse(argv: list[str], **_: object) -> object:
+        raise AssertionError(f"A test tried to run a real command: {argv}")
+
+    monkeypatch.setattr("ray.integrations.command.run", refuse)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _settings() -> None:
     # Ensure any .env value loaded during module import is discarded.
