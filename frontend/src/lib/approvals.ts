@@ -61,6 +61,11 @@ const TITLES: Record<string, ((payload: Record<string, unknown>) => string) | un
   "engineering.start_firstmate": () => "Start FirstMate in the background?",
   "night.add": (p) => `Let this run unattended in ${String(p.project)}?`,
   "night.run": (p) => `Start “${String(p.title)}” now, unattended?`,
+  "email.draft": (p) => `Save a draft to ${String(p.to)} in Gmail? It will not be sent.`,
+  "mac.look": (p) => `Read the window of ${String(p.app)}?`,
+  "mac.act": (p) => (p.action === "open" ? `Open ${String(p.app)}?` : `${words(String(p.action))} in ${String(p.app)}?`),
+  "browser.act": (p) => `${words(String(p.action))} “${String(p.label ?? p.target)}” on the open page?`,
+  "instinct.handoff": (p) => `Open a message to Instinct about ${String(p.role)} at ${String(p.company)}? You send it.`,
 };
 /** Shown another way, or an id that means nothing to a person. */
 const ELSEWHERE = new Set(["route", "provider", "workspace_id", "project", "plan", "job", "to", "base", "version"]);
@@ -80,9 +85,11 @@ export function describeRequest(tool: string, payload: Record<string, unknown>, 
 export function describeOutcome(response: unknown): string {
   const { message, invocation } = (response ?? {}) as {
     message?: string;
-    invocation?: { result?: { job?: string; title?: string; state?: string; restarting?: boolean } | null };
+    invocation?: { result?: { job?: string; title?: string; state?: string; restarting?: boolean; say?: string } | null };
   };
   const result = invocation?.result;
+  // A tool can say plainly what happened. "That's done" would be wrong for a message that is only prepared.
+  if (typeof result?.say === "string" && result.say) return result.say;
   if (result?.restarting) return "Ray is restarting. This window comes back by itself when it is ready.";
   if (result?.job && result.state === "running") return `Started “${result.title}”. It goes on in the background. Ask how it is going, or open Workflows.`;
   return message ?? "That's done.";

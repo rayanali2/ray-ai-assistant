@@ -315,6 +315,7 @@ def get_manager() -> ToolManager:
         from ray.tools.domain_tools import DOMAIN_TOOLS
         from ray.tools.integration_tools import INTEGRATION_TOOLS
         from ray.tools.internal import INTERNAL_TOOLS
+        from ray.tools.personal_tools import PERSONAL_TOOLS
         from ray.tools.provider_tools import PROVIDER_TOOLS
         from ray.tools.work_tools import WORK_TOOLS
 
@@ -325,7 +326,7 @@ def get_manager() -> ToolManager:
             _manager.register(tool)
         for tool in DOMAIN_TOOLS:
             _manager.register(tool)
-        for tool in (*PROVIDER_TOOLS, *WORK_TOOLS):
+        for tool in (*PROVIDER_TOOLS, *WORK_TOOLS, *PERSONAL_TOOLS):
             _manager.register(tool)
         load_builtin_skills(_manager)
     return _manager

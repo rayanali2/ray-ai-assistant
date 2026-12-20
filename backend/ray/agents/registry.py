@@ -41,6 +41,18 @@ _WORK = (
     "tools.inventory",
 )
 
+_PERSONAL = (
+    "email.search",
+    "email.read",
+    "email.draft",
+    "mac.apps",
+    "mac.look",
+    "mac.act",
+    "browser.read",
+    "browser.act",
+    "instinct.handoff",
+)
+
 AGENTS: dict[str, AgentSpec] = {
     "executive": AgentSpec(
         name="executive",
@@ -54,6 +66,7 @@ AGENTS: dict[str, AgentSpec] = {
             "providers.review_project",
             "providers.change_project",
             *_WORK,
+            *_PERSONAL,
             "knowledge.search",
             "knowledge.read",
             "memory.search",
