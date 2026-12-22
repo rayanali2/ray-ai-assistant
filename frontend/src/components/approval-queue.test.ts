@@ -3,19 +3,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApprovalQueue } from "./approval-queue";
 
-const { refresh, refreshApprovals, setState, dashboard } = vi.hoisted(() => ({
+const { refresh, refreshApprovals, setState, setOutcome, dashboard } = vi.hoisted(() => ({
   setState: vi.fn(),
   refresh: vi.fn(),
   refreshApprovals: vi.fn().mockResolvedValue(undefined),
+  setOutcome: vi.fn(),
   dashboard: {
     setDelegate: () => {},
-    setOutcome: () => {},
   },
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("@/components/dashboard-context", () => ({
-  useDashboard: () => ({ ...dashboard, refreshApprovals }),
+  useDashboard: () => ({ ...dashboard, refreshApprovals, setOutcome }),
 }));
 vi.mock("react", async (importOriginal) => ({
   ...await importOriginal<typeof import("react")>(),
@@ -75,14 +75,15 @@ describe("approval dashboard refresh", () => {
   it("does not refresh server panels when the decision fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ detail: "Not found" }, { status: 404 })));
     await decision()("pending-task", "approve");
-    expect(setState).toHaveBeenCalledWith("Not found");
+    expect(setOutcome).toHaveBeenCalledWith("Not found");
     expect(refresh).not.toHaveBeenCalled();
     expect(refreshApprovals).toHaveBeenCalledOnce();
   });
 
   it("does not refresh when the request cannot reach the backend", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Offline")));
-    await expect(decision()("pending-task", "approve")).rejects.toThrow("Offline");
+    await decision()("pending-task", "approve");
+    expect(setOutcome).toHaveBeenCalledWith(expect.stringContaining("before you try again"));
     expect(refresh).not.toHaveBeenCalled();
   });
 

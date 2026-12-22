@@ -190,6 +190,26 @@ async def test_the_companion_shows_work_but_never_its_contents(
     assert job["actions"] == ["pause", "cancel"]
 
 
+async def test_the_companion_never_calls_unread_work_working(
+    auth_client: AsyncClient, session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    job, _ = await job_service.create(
+        session, user_id, kind="firstmate", title="T", request="", key="f",
+        external_system="firstmate",
+    )  # fmt: skip
+
+    async def seen(**evidence: object) -> str:
+        await job_service.note(
+            session, job.id, state="running", external_id="note", evidence=evidence
+        )
+        return str((await auth_client.get("/companion")).json()["jobs"][0]["state"])
+
+    assert await seen() == "queued"
+    stuck = {"id": "a", "state": "needs_you", "detail": "asks whether it may use a folder"}
+    assert await seen(acknowledged=True, tasks=[stuck]) == "needs_you"
+    assert await seen(acknowledged=True, tasks=[{"id": "a", "state": "working"}]) == "running"
+
+
 async def test_the_policy_is_read_changed_and_checked(auth_client: AsyncClient) -> None:
     policy = (await auth_client.get("/policy")).json()
     assert policy["reserves"]["codex_cli"] == 20

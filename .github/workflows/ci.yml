@@ -47,7 +47,7 @@ jobs:
       - name: Architecture boundaries
         run: uv run lint-imports
       - name: Tests
-        run: uv run pytest -q
+        run: uv run pytest -q -n auto
       - name: Migrations apply to an empty database
         env:
           RAY_DATABASE_URL: postgresql+asyncpg://ray:ray@localhost:5433/ray

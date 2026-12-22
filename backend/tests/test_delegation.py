@@ -304,7 +304,7 @@ async def test_limits_replace_each_other_and_expire(session: AsyncSession) -> No
 async def test_limit_entered_by_hand_is_marked_and_only_where_none_is_reported(
     auth_client: AsyncClient,
 ) -> None:
-    saved = (await auth_client.put("/providers/devin_cli/limit", json={"used_percent": 40})).json()
+    saved = (await auth_client.put("/providers/gemini/limit", json={"used_percent": 40})).json()
     assert [(w["used_percent"], w["source"]) for w in saved["limits"]] == [(40, "manual")]
     refused = await auth_client.put("/providers/claude_cli/limit", json={"used_percent": 1})
     assert refused.status_code == 409

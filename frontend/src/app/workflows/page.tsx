@@ -14,7 +14,7 @@ export default async function WorkflowsPage() {
     getHealth(),
     getDashboard().catch(() => null),
     getWorkflows().catch(() => []),
-    getJobs().catch(() => []),
+    getJobs().catch(() => null),
   ]);
 
   if (dashboard === null) {

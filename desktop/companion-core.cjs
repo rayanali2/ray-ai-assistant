@@ -7,6 +7,8 @@ const STATE_WORDS = {
   queued: "Waiting to start", running: "Working", paused: "Paused", interrupted: "Interrupted",
   needs_you: "Needs you", done: "Done", failed: "Failed", cancelled: "Cancelled",
 };
+/** How far outside work is. An older server does not say, and then the state above is used. */
+const STAGE_WORDS = { waiting: "Needs you", submitted: "Sent, not read yet", acknowledged: "Read, nobody working", draft: "Not started", approved: "Approved, not started" };
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const MINUTE = 60_000;
@@ -76,7 +78,7 @@ function readPayload(value) {
     accounts: rows(value.accounts, (item) => line(item.name) && ACCOUNT_STATES[item.state]
       ? { name: line(item.name, 60), label: line(item.label, 60) || line(item.name, 60), state: item.state, short: readLimit(item.short), week: readLimit(item.week) } : null),
     jobs: rows(value.jobs, (item) => ID.test(item.id) && STATES.includes(item.state)
-      ? { id: item.id, title: line(item.title) || "Untitled job", provider: line(item.provider, 60), state: item.state, activity: line(item.activity), updatedAt: when(item.updated_at), actions: ACTIONS.filter((action) => Array.isArray(item.actions) && item.actions.includes(action)), conversation: ID.test(item.conversation_id) ? item.conversation_id : null } : null),
+      ? { id: item.id, title: line(item.title) || "Untitled job", provider: line(item.provider, 60), state: item.state, stage: line(item.stage, 20), activity: line(item.activity), updatedAt: when(item.updated_at), actions: ACTIONS.filter((action) => Array.isArray(item.actions) && item.actions.includes(action)), conversation: ID.test(item.conversation_id) ? item.conversation_id : null } : null),
     approvals: rows(value.approvals, (item) => ID.test(item.id)
       ? { id: item.id, summary: line(item.summary) || "A request", consequence: line(item.consequence, 400) || "Open Ray to read exactly what it would do.", createdAt: when(item.created_at), decideHere: item.decide_here === true } : null),
     workspace: line(value.workspace, 60),
@@ -143,7 +145,7 @@ function viewOf({ snapshot = null, fetchedAt = null, failure = null, acting = {}
   const signal = signalOf(snapshot, failure);
   const stale = Boolean(failure) || fetchedAt === null || now - fetchedAt > STALE_AFTER;
   const approvals = (snapshot?.approvals ?? []).map((item) => ({ id: item.id, summary: item.summary, consequence: item.consequence, decideHere: item.decideHere, age: `Asked ${ago(item.createdAt, now)}`, acting: acting[item.id] ?? null }));
-  const jobs = (snapshot?.jobs ?? []).map((job) => ({ id: job.id, title: job.title, provider: job.provider, state: job.state, word: STATE_WORDS[job.state], activity: job.activity, age: ago(job.updatedAt, now), actions: job.actions, opens: job.conversation !== null, acting: acting[job.id] ?? null }));
+  const jobs = (snapshot?.jobs ?? []).map((job) => ({ id: job.id, title: job.title, provider: job.provider, state: job.state, word: STAGE_WORDS[job.stage] ?? STATE_WORDS[job.state], activity: job.activity, age: ago(job.updatedAt, now), actions: job.actions, opens: job.conversation !== null, acting: acting[job.id] ?? null }));
   const accounts = (snapshot?.accounts ?? []).map((account) => {
     const short = allowance(account.short, now, locale);
     const week = allowance(account.week, now, locale);

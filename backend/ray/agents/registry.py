@@ -25,6 +25,7 @@ _PLANS = ("plans.save", "plans.show", "plans.revise", "plans.approve", "plans.st
 
 _WORK = (
     "jobs.list",
+    "jobs.reply",
     "jobs.control",
     "workspaces.list",
     "workspaces.save",
@@ -33,6 +34,9 @@ _WORK = (
     "engineering.status",
     "engineering.delegate",
     "engineering.start_firstmate",
+    "mesh.status",
+    "mesh.task",
+    "mesh.update",
     "ray.repair",
     "ray.activate",
     "ray.rollback",
@@ -54,6 +58,9 @@ _PERSONAL = (
     "browser.read",
     "browser.act",
     "instinct.handoff",
+    "habits.list",
+    "habits.log",
+    "habits.create",
 )
 
 AGENTS: dict[str, AgentSpec] = {

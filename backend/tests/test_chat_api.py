@@ -150,8 +150,8 @@ async def test_provider_status_lists_the_chain(chat_client: AsyncClient) -> None
         ("/chat/message", "post"),
         ("/chat/history", "get"),
         ("/chat/providers", "get"),
-        (f"/chat/{uuid.uuid4()}", "get"),
-        (f"/chat/{uuid.uuid4()}", "delete"),
+        (f"/chat/{uuid.UUID(int=1)}", "get"),
+        (f"/chat/{uuid.UUID(int=1)}", "delete"),
     ],
 )
 async def test_chat_routes_require_a_token(client: AsyncClient, path: str, method: str) -> None:

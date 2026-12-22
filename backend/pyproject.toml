@@ -36,6 +36,7 @@ voice = [
     "kokoro-onnx>=0.5.0",
     "soundfile>=0.12.0",
     "numpy>=2.0.0",
+    "pocket-tts>=4.0.1,<5",
 ]
 dev = [
     "pytest>=8.3.0",
@@ -44,6 +45,7 @@ dev = [
     "ruff>=0.8.0",
     "mypy>=1.13.0",
     "import-linter>=2.1",
+    "pytest-xdist>=3.9.0",
 ]
 
 [tool.ruff]
@@ -79,7 +81,7 @@ ignore_missing_imports = true
 
 # Optional install (see the `voice` group); absent in the default environment.
 [[tool.mypy.overrides]]
-module = ["faster_whisper.*", "piper.*", "kokoro_onnx.*", "soundfile.*", "openwakeword.*", "numpy.*"]
+module = ["faster_whisper.*", "piper.*", "kokoro_onnx.*", "soundfile.*", "openwakeword.*", "numpy.*", "pocket_tts.*", "torch.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

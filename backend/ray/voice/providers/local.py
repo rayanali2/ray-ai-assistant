@@ -12,6 +12,7 @@ browser speech.
 import asyncio
 import io
 import os
+import threading
 import wave
 from collections.abc import AsyncIterator, Iterator, Sequence
 from datetime import UTC, datetime
@@ -39,10 +40,13 @@ except Exception:  # pragma: no cover - CI without the voice group
     pass
 
 WhisperModel: Any = None
+BatchedInferencePipeline: Any = None
 try:
+    from faster_whisper import BatchedInferencePipeline as _BatchedInferencePipeline
     from faster_whisper import WhisperModel as _WhisperModel
 
     WhisperModel = _WhisperModel
+    BatchedInferencePipeline = _BatchedInferencePipeline
 except Exception:  # pragma: no cover
     pass
 
@@ -73,8 +77,14 @@ class _Lazy:
         self._factory = factory
         self._value: Any | None = None
         self._error: Exception | None = None
+        self._lock = threading.Lock()
 
     def get(self) -> Any:
+        # Warming and the first request can arrive together; load only once.
+        with self._lock:
+            return self._get()
+
+    def _get(self) -> Any:
         if self._value is not None:
             return self._value
         if self._error is not None:
@@ -134,6 +144,17 @@ async def _ffmpeg_to_wav(audio: bytes) -> bytes:
     return stdout
 
 
+# The recogniser hears half a minute at a time. Longer than this is cut at pauses.
+_ONE_WINDOW_SECONDS = 30.0
+
+
+def _seconds(wav: bytes) -> float:
+    with wave.open(io.BytesIO(wav), "rb") as wav_file:
+        # ffmpeg writing to a pipe cannot put the length in the header, so count bytes.
+        frame = wav_file.getnchannels() * wav_file.getsampwidth()
+        return len(wav) / (frame * wav_file.getframerate())
+
+
 def _is_encoded_audio(audio: bytes) -> bool:
     return audio.startswith(
         (b"\x1a\x45\xdf\xa3", b"OggS", b"fLaC", b"ID3", b"FORM", b"caff")
@@ -176,26 +197,46 @@ class LocalSpeechToText:
             else _ensure_wav(audio, sample_rate)
         )
         audio_file = io.BytesIO(wav)
+        model = await self._ready()
 
-        if self._model is None:
-            self._model = _Lazy(self._load)
-        model = await asyncio.to_thread(self._model.get)
+        long = _seconds(wav) > _ONE_WINDOW_SECONDS
 
-        segments, info = await asyncio.to_thread(
-            model.transcribe,
-            audio_file,
-            language=self.language or None,
-            vad_filter=True,
-            condition_on_previous_text=False,
-            hotwords=", ".join(self.names) or None,
-        )
-        text = "".join(segment.text for segment in segments)
+        def work() -> tuple[str, Any]:
+            options: dict[str, Any] = {
+                "language": self.language or None,
+                "hotwords": ", ".join(self.names) or None,
+            }
+            if long:
+                # Decoded window by window, a long dictation can lose whole stretches:
+                # with the name hints, 45 seconds went missing from one. Cut at pauses
+                # and decoded piece by piece, nothing can be skipped over.
+                segments, info = BatchedInferencePipeline(model).transcribe(
+                    audio_file, batch_size=4, **options
+                )
+            else:
+                segments, info = model.transcribe(
+                    audio_file, vad_filter=True, condition_on_previous_text=False, **options
+                )
+            # The segments are decoded as they are read, so read them here: on the
+            # event loop a long dictation would stop the whole server while it ran.
+            return "".join(segment.text for segment in segments), info
+
+        text, info = await asyncio.to_thread(work)
         return Transcript(
             text=text.strip(),
             confidence=1.0 - getattr(info, "no_speech_prob", 0.0),
             language=info.language or "en",
             duration_seconds=info.duration,
         )
+
+    async def _ready(self) -> Any:
+        if self._model is None:
+            self._model = _Lazy(self._load)
+        return await asyncio.to_thread(self._model.get)
+
+    async def warm(self) -> None:
+        """Load the model while the person is still talking."""
+        await self._ready()
 
     async def transcribe_stream(
         self, chunks: AsyncIterator[AudioChunk]

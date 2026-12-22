@@ -112,7 +112,8 @@ async def refresh_limits(session: AsyncSession, registry: ProviderRegistry | Non
             return []
 
     for entry, windows in zip(entries, await asyncio.gather(*map(read, entries)), strict=True):
-        providers.note_limits(entry.name, windows)
+        if entry.spends_allowance:  # Else being used up is no reason to pass it over.
+            providers.note_limits(entry.name, windows)
         await _save_limits(session, entry.name, windows, source="reported")
     await session.commit()
 
@@ -238,7 +239,9 @@ async def brief(session: AsyncSession) -> str:
         current = next((limit for limit in provider.limits if not limit.expired), None)
         left = (
             f"{100 - current.used_percent:.0f}% of its {current.label.lower()} allowance left"
-            if current and current.source == "reported"
+            if current and current.source == "reported" and BY_NAME[provider.name].spends_allowance
+            else "free to ask on this plan"
+            if current and not BY_NAME[provider.name].spends_allowance
             else f"about {100 - current.used_percent:.0f}% left, as entered by hand"
             if current
             else "allowance unknown"

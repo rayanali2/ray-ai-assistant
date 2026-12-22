@@ -15,7 +15,7 @@ from ray.config import get_settings
 from ray.core.jobs import Outcome, Work
 from ray.db.session import get_sessionmaker
 from ray.domain.work import Policy, RouteDecision
-from ray.integrations import checks, sandbox
+from ray.integrations import checks, mesh, sandbox
 from ray.llm.base import CompletionRequest, LLMError, LLMMessage, RateLimitedError
 from ray.llm.catalog import BY_NAME, label_for
 from ray.llm.registry import get_registry, pinned_to
@@ -46,6 +46,7 @@ class Waiting(Exception):
 
 async def change_project(work: Work) -> Outcome:
     contract, route = work.contract, RouteDecision.model_validate(work.route)
+    await keep_private(work)
     repository = await asyncio.to_thread(workspace_service.find, str(contract["project"]))
     checkout = await workspace_service.open_checkout(
         repository,
@@ -143,6 +144,16 @@ async def change_project(work: Work) -> Outcome:
         return Outcome("needs_you", f"Still failing: {', '.join(failing)}", answer, evidence)
     checked = f"{len(results)} checks pass" if results else "no checks could be run"
     return Outcome("done", f"Ready for you to review; {checked}", answer, evidence)
+
+
+async def keep_private(work: Work) -> None:
+    """For a project that other founders read, only the task goes along, not the person's words."""
+    contract = work.contract
+    if await mesh.shared(str(contract.get("project") or ""), str(contract.get("project_path"))):
+        work.request = ""
+        contract.pop("context", None)
+        if contract.get("tasks"):
+            contract.pop("constraints", None)  # They come from the whole plan.
 
 
 def _task(work: Work) -> str:

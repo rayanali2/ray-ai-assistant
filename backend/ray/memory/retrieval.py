@@ -130,6 +130,7 @@ class PgVectorRetriever(Retriever):
                 score=score,
                 similarity=similarity,
                 importance=memory.importance,
+                noted=memory.created_at,
             )
             for memory, similarity, score in selected
         ]

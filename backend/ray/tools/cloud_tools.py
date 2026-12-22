@@ -4,8 +4,10 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any
 
+from ray.config import get_settings
 from ray.domain.enums import IntegrationType
 from ray.integrations.calendar import GoogleCalendarAdapter
+from ray.integrations.google_auth import GoogleOAuth
 from ray.integrations.knowledge import NotionAdapter
 from ray.services import integration_service
 from ray.services.errors import ServiceError
@@ -81,6 +83,27 @@ def _handler(
     return call
 
 
+def _ready(provider: str) -> bool:
+    settings = get_settings()
+    if provider == "google":
+        return GoogleOAuth(settings).status() == "connected"
+    return bool(settings.notion_token)
+
+
+def _said(description: str, args: dict[str, object]) -> str:
+    """An event as a person would read it, not the shape Google wants."""
+    event = args.get("event")
+    if not isinstance(event, dict):
+        return f"{description}: {', '.join(str(value) for value in args.values())}"
+    times = [event.get(end) for end in ("start", "end")]
+    when = " to ".join(
+        str(at.get("dateTime") or at.get("date")) for at in times if isinstance(at, dict)
+    )
+    return f"{description}: {event.get('summary') or args.get('event_id')}" + (
+        f", {when}" if when else ""
+    )
+
+
 def _tool(
     provider: str,
     operation: str,
@@ -98,7 +121,8 @@ def _tool(
         handler=_handler(provider, operation),
         side_effect=write,
         standing_allow_eligible=False,
-        summarise=lambda args: f"{description}: {args}",
+        summarise=lambda args: _said(description, args),
+        ready=lambda: _ready(provider),
     )
 
 

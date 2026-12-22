@@ -254,6 +254,8 @@ export function useChat(initial?: { conversationId: string | null; messages: Cha
 
   const abortRef = useRef<AbortController | null>(null);
   const turnRef = useRef(0);
+  /** The turn the voice socket runs, which a typed one may have overtaken. */
+  const voiceTurnRef = useRef(0);
   const lastSentRef = useRef<Parameters<typeof send> | null>(null);
   // Read inside `send` so a stale closure cannot post to the wrong conversation.
   const conversationRef = useRef(state.conversationId);
@@ -289,9 +291,13 @@ export function useChat(initial?: { conversationId: string | null; messages: Cha
         provider,
         signal: controller.signal,
       });
+      let ended = false;
       for await (const event of readEventStream(body, controller.signal)) {
+        ended ||= event.event === "done" || event.event === "error";
         dispatch({ type: "stream", event, turnId });
       }
+      // A restart closes the stream without an error, and the turn would look unfinished for ever.
+      if (!ended && !controller.signal.aborted) throw new Error("Ray stopped before the answer was finished.");
     } catch (error) {
       if (controller.signal.aborted) return;
       dispatch({
@@ -326,11 +332,17 @@ export function useChat(initial?: { conversationId: string | null; messages: Cha
     abortRef.current?.abort();
     lastSentRef.current = [message, "voice", provider];
     turnRef.current += 1;
+    voiceTurnRef.current = turnRef.current;
     dispatch({ type: "send", message, modality: "voice", turn: turnRef.current });
   }, []);
 
   const receiveVoiceEvent = useCallback((event: StreamEvent) => {
-    dispatch({ type: "stream", event, turnId: `assistant-${turnRef.current}` });
+    dispatch({ type: "stream", event, turnId: `assistant-${voiceTurnRef.current}` });
+  }, []);
+
+  /** The connection a voice turn ran on is gone. Does nothing if that turn had ended. */
+  const failVoiceTurn = useCallback((message: string) => {
+    dispatch({ type: "failed", message, turnId: `assistant-${voiceTurnRef.current}` });
   }, []);
 
   const cancel = useCallback(() => {
@@ -338,5 +350,5 @@ export function useChat(initial?: { conversationId: string | null; messages: Cha
     dispatch({ type: "failed", message: "Stopped.", turnId: `assistant-${turnRef.current}` });
   }, []);
 
-  return { ...state, send, retry, open, reset, cancel, beginVoiceTurn, receiveVoiceEvent };
+  return { ...state, send, retry, open, reset, cancel, beginVoiceTurn, receiveVoiceEvent, failVoiceTurn };
 }

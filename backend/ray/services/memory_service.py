@@ -20,9 +20,7 @@ from sqlalchemy import (
     or_,
     select,
 )
-from sqlalchemy import (
-    update as sql_update,
-)
+from sqlalchemy import update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ray.db.models import Memory, User
@@ -305,13 +303,13 @@ async def record_usage(session: AsyncSession, memory_ids: list[uuid.UUID]) -> No
     never is. Without this the ``usage`` term of the score is always zero."""
     if not memory_ids:
         return
-    now = datetime.now(UTC)
-    for memory_id in memory_ids:
-        memory = await session.get(Memory, memory_id)
-        if memory is not None:
-            memory.hit_count += 1
-            memory.last_used_at = now
-    await session.flush()
+    # Counted by the database: two answers at once would each write back the old count plus one.
+    await session.execute(
+        sql_update(Memory)
+        .where(Memory.id.in_(memory_ids))
+        .values(hit_count=Memory.hit_count + 1, last_used_at=datetime.now(UTC))
+        .execution_options(synchronize_session="fetch")
+    )
 
 
 async def stale_candidates(

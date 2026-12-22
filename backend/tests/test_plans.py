@@ -115,7 +115,7 @@ async def test_confirmation_is_the_same_on_screen_in_speech_and_in_history(
     assert text == done.speech_text == message.content == message.speech_text
     cards = [p for e in message.trace["events"] for p in e.get("plans", [])]
     if scenario == "saved":
-        assert "I saved" in text
+        assert "I have saved a plan." in text  # true, so its own words stand
         assert cards == [await plans.show(session, user_id)]
     else:
         assert "saved" not in text and "save" in text
@@ -183,6 +183,12 @@ async def test_missing_write_cannot_pass_as_done(session, user_id):
         _orchestrator(FakeProvider(["Done!"])), session, _request(user_id, "Save the plan")
     )
     assert events[-1].speech_text == "I didn't save a plan this turn."
+    events = await _collect(
+        _orchestrator(FakeProvider(["Which date is the new deadline?"])),
+        session,
+        _request(user_id, "Update the plan with my new deadline"),
+    )
+    assert events[-1].speech_text == "Which date is the new deadline?"
     assert not await job_service.plan_jobs(session, user_id)
 
 

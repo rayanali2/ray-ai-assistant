@@ -281,7 +281,8 @@ class CLIProvider(LLMProvider):
                 raise ProviderUnavailableError("could not be started", provider=self.name) from exc
             finally:
                 if proc is not None and proc.returncode is None:
-                    with contextlib.suppress(ProcessLookupError):
+                    # macOS answers "not permitted" for a group whose processes have all ended.
+                    with contextlib.suppress(ProcessLookupError, PermissionError):
                         if os.name == "posix":
                             os.killpg(proc.pid, signal.SIGKILL)
                         else:

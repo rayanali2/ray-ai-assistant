@@ -21,6 +21,8 @@ log = structlog.get_logger()
 _INTERVAL_SECONDS = 60
 _scheduler_task: asyncio.Task[None] | None = None
 _background: set[asyncio.Task[None]] = set()
+_running: set[uuid.UUID] = set()
+"""Workflows in progress. One stays due until it has ended, which can take longer than a tick."""
 
 
 async def _tick() -> None:
@@ -29,6 +31,9 @@ async def _tick() -> None:
         async with get_sessionmaker()() as session:
             workflows = await workflow_service.get_due_workflows(session)
         for workflow in workflows:
+            if workflow.id in _running:
+                continue
+            _running.add(workflow.id)
             task = asyncio.create_task(_run_workflow(workflow.id))
             _background.add(task)
             task.add_done_callback(_background.discard)
@@ -52,6 +57,8 @@ async def _run_workflow(workflow_id: uuid.UUID) -> None:
         )
     except Exception as exc:
         log.error("scheduler.workflow_failed", workflow_id=str(workflow_id), error=str(exc))
+    finally:
+        _running.discard(workflow_id)
 
 
 async def _loop() -> None:

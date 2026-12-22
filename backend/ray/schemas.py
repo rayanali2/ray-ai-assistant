@@ -26,7 +26,7 @@ from ray.domain.enums import (
     TaskPriority,
     TaskStatus,
 )
-from ray.domain.work import JobAction, JobKind, JobState
+from ray.domain.work import JobAction, JobKind, JobStage, JobState
 
 
 class ORMModel(BaseModel):
@@ -583,6 +583,10 @@ class JobRead(ORMModel):
     finished_at: datetime | None
     actions: list[JobAction] = Field(default_factory=list)
     """What can be done with it right now."""
+    stage: JobStage = "queued"
+    """How far it has really come. ``state`` only says whether Ray is following it."""
+    standing: str = ""
+    """The same in a sentence."""
 
 
 class CompanionAccount(BaseModel):
@@ -601,6 +605,7 @@ class CompanionJob(BaseModel):
     title: str
     provider: str
     state: JobState
+    stage: JobStage = "queued"
     activity: str
     updated_at: datetime
     actions: list[JobAction]
@@ -787,6 +792,7 @@ class PlannerDaySummary(BaseModel):
 
 class PlannerStateRead(BaseModel):
     today: date
+    timezone: str = "America/Toronto"
     habits: list[PlannerHabitRead]
     routines: list[PlannerRoutineRead]
     courses: list[PlannerCourseRead]

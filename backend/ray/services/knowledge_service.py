@@ -83,6 +83,81 @@ async def relevant(
     return Notes("\n\n".join(blocks), tuple(dict.fromkeys(sources)))
 
 
+INDEX = "AI Context.md"
+"""A note at the top of the vault that says which notes answer what. Where the owner keeps
+one it finds the right notes better than any search for the words of a question."""
+INDEXED_CHARS = 3_000
+_LINK = re.compile(r"\[\[([^\]|#]+)")
+_PLAIN = frozenset(
+    "about and any are ask can current did does for from give have how know last left let listen"
+    " look make me my now of off our please remember tell that the their them then there these"
+    " they this was we were what when where which who why with you your".split()
+)
+
+
+_SCHOOL = re.compile(
+    r"\b(?:semesters?|courses?|class(?:es)?|terms?|exams?|school|marks|grades)\b", re.I
+)
+
+
+def _stems(text: str) -> set[str]:
+    return {
+        word[:5].rstrip("s")
+        for word in re.findall(r"[a-z0-9]+", text.lower())
+        if len(word) > 2 and word not in _PLAIN
+    }
+
+
+async def recalled(
+    session: AsyncSession, user_id: uuid.UUID, question: str, settings: Settings
+) -> Notes:
+    """What the notes say when someone asks what they themselves told or decided.
+
+    Follows the vault's own index first, and searches for the rest of the room.
+    """
+    if not settings.obsidian_context_chars:
+        return Notes()
+    adapter = await vault(session, user_id)
+    if adapter is None:
+        return Notes()
+    index = await adapter.get_note(INDEX)
+    asked = _stems(_ADDRESS.sub("", question))
+    if _SCHOOL.search(question):
+        asked |= _stems("university study")
+    rows = [
+        row
+        for row in (index.data["content"] if index.ok else "").splitlines()
+        if row.startswith("|") and _LINK.search(row)
+    ]
+
+    def fitting(wanted: set[str]) -> list[str]:
+        scored = [(len(wanted & _stems(row)), row) for row in rows]
+        return [row for score, row in sorted(scored, key=lambda s: -s[0]) if score][:3]
+
+    # Without a subject, as in "where did we leave off?", it is about what is going on.
+    best = fitting(asked) or fitting(_stems("active status"))
+    blocks: list[str] = []
+    sources: list[str] = []
+    budget = DEEP_CHARS
+    # The first note of each fitting row, before the second of any.
+    links = [_LINK.findall(row) for row in best]
+    order = [row[n] for n in range(2) for row in links if len(row) > n]
+    for link in dict.fromkeys(order):
+        path = link if link.endswith(".md") else f"{link}.md"
+        note = await adapter.get_note(path)
+        if not note.ok or budget < 400:
+            continue
+        text = str(note.data["content"])[: min(INDEXED_CHARS, budget)].strip()
+        budget -= len(text)
+        blocks.append(f"### [{path}]\n{text}")
+        sources.append(path)
+    if budget > 1_000:
+        more = await _gather(adapter, question, (), budget)
+        blocks += [more.text] if more.text else []
+        sources += more.sources
+    return Notes("\n\n".join(blocks), tuple(dict.fromkeys(sources)))
+
+
 async def _gather(
     adapter: ObsidianAdapter, question: str, folders: Sequence[str], budget: int
 ) -> Notes:

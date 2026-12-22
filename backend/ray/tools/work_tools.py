@@ -12,21 +12,25 @@ from datetime import datetime
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
-from ray.config import claude_profile_folders, get_settings
-from ray.core import night, plans
+from ray.config import get_settings
+from ray.core import engineering, night, plans, situation
 from ray.core.jobs import get_runner
 from ray.domain.work import FINISHED, JobAction, JobKind
-from ray.integrations import inventory, itself
+from ray.integrations import inventory, itself, mesh
 from ray.integrations.codevisor import HARNESSES, Codevisor
 from ray.integrations.firstmate import SESSION, FirstMate
 from ray.llm.catalog import label_for
 from ray.schemas import WorkspaceWrite
 from ray.services import job_service, policy_service, space_service, workspace_service
 from ray.services.errors import ServiceError
+from ray.services.job_service import Here
 from ray.tools.manager import Tool, ToolContext
-from ray.tools.provider_tools import job_choices, named_provider, start_job, who
+from ray.tools.provider_tools import job_choices, named_provider, not_twice, start_job, who
+from ray.tools.task_tools import told
 
 Args = dict[str, object]
+LOOK_SECONDS = 20
+OPENING_LOOKS = 15
 
 
 def _text(arguments: Args, key: str, *, need: bool = False) -> str:
@@ -39,22 +43,96 @@ def _text(arguments: Args, key: str, *, need: bool = False) -> str:
 # -- jobs ---------------------------------------------------------------------
 
 
+_SAYS = re.compile(
+    r"\b(?:tell|answer|reply to|ask|let|have)\s+"
+    r"(?:firstmate|them|it|both|the\s+(?:agents?|workers?))\b"
+    r"|\b(?:continue|carry on|keep going|go on|relaunch|restart|retry|try again|switch)\b"
+    r"|\buse\s+[\w ]{2,30}\s+instead\b",
+    re.IGNORECASE,
+)
+
+
+async def _prepare_reply(ctx: ToolContext, arguments: Args) -> Args:
+    job = await job_service.find(
+        ctx.session, ctx.user_id, _text(arguments, "job"),
+        lambda job: job.external_system == "firstmate", here=_here(ctx),
+    )  # fmt: skip
+    ready: Args = {
+        "job": str(job.id),
+        "title": job.title,
+        "message": _text(arguments, "message", need=True)[:2_000],
+    }
+    # Something read elsewhere must not give workers orders in the person's name.
+    # And going on with work they paused is theirs to approve, however it is asked for.
+    if job.state == "paused" or not told(ctx.request, _SAYS):
+        return ready
+    return {**ready, "told": True}
+
+
+async def _reply(ctx: ToolContext, arguments: Args) -> Args:
+    job = await job_service.get(
+        ctx.session, uuid.UUID(_text(arguments, "job", need=True)), ctx.user_id
+    )
+    await engineering.tell(job.id, _text(arguments, "message", need=True))
+    if job.state in ("needs_you", "paused", "interrupted"):
+        # No new request: following it again reads what comes of this.
+        await get_runner().act(ctx.user_id, job.id, "resume")
+    return {
+        "job": str(job.id),
+        "title": job.title,
+        "say": "FirstMate has the message. Whether anybody acts on it shows in jobs.list.",
+    }
+
+
+def _here(ctx: ToolContext) -> Here:
+    return Here(ctx.conversation_id, ctx.workspace_id)
+
+
+async def _look(job_id: uuid.UUID) -> str:
+    """Read outside work again now. What was seen before still stands if that fails."""
+    try:
+        async with asyncio.timeout(LOOK_SECONDS):
+            await engineering.look(job_id)
+    except (ServiceError, TimeoutError) as exc:
+        return f"It could not be checked just now ({exc or 'no answer'}). This is from before."
+    return ""
+
+
 async def _jobs(ctx: ToolContext, arguments: Args) -> Args:
     if arguments.get("job"):
-        job = await job_service.find(ctx.session, ctx.user_id, _text(arguments, "job"))
+        job = await job_service.find(
+            ctx.session, ctx.user_id, _text(arguments, "job"), here=_here(ctx)
+        )
+        stale = await _look(job.id)
+        job = await job_service.get(ctx.session, job.id)
         read = job_service.to_read(job)
-        return {"job": read.model_dump(mode="json", exclude={"request", "contract"})}
-    jobs = await job_service.recent(ctx.session, ctx.user_id, limit=15)
+        kept = {"id", "title", "kind", "stage", "standing", "branch", "result", "error", "actions"}
+        return {
+            "job": read.model_dump(mode="json", include=kept),
+            "workers": [vars(worker) for worker in job_service.workers(job)],
+            **({} if job.result else {"came_back_so_far": job_service.found(job)}),
+            "evidence": {
+                k: v for k, v in job.evidence.items() if k in ("checks", "files", "pull_requests")
+            },
+            **({"note": stale} if stale else {}),
+            **({"firstmate_says": said} if (said := job.evidence.get("said")) else {}),
+        }
+    jobs = [j for j in await job_service.recent(ctx.session, ctx.user_id, limit=15)]
+    here = {job.id for job in _here(ctx).nearest(jobs)}
+    outside = [j.id for j in jobs if j.external_system and j.state not in FINISHED]
+    await asyncio.gather(*(_look(job_id) for job_id in outside[:3]))
+    jobs = [await job_service.get(ctx.session, job.id) for job in jobs]
     return {
         "jobs": [
             {
                 "id": str(job.id),
                 "title": job.title,
                 "kind": job.kind,
-                "state": job.state,
-                "activity": job.activity,
+                "stage": job_service.stage(job),
+                "standing": job_service.standing(job),
                 "by": job.route.get("provider") or job.external_system,
                 "branch": job.branch,
+                "in_this_conversation": job.id in here,
                 "can": job_service.actions(job),
             }
             for job in jobs
@@ -63,7 +141,7 @@ async def _jobs(ctx: ToolContext, arguments: Args) -> Args:
 
 
 async def _prepare_control(ctx: ToolContext, arguments: Args) -> Args:
-    job = await job_service.find(ctx.session, ctx.user_id, _text(arguments, "job"))
+    job = await job_service.find(ctx.session, ctx.user_id, _text(arguments, "job"), here=_here(ctx))
     return {**arguments, "job": str(job.id), "title": job.title}
 
 
@@ -71,9 +149,17 @@ async def _control(ctx: ToolContext, arguments: Args) -> Args:
     action = _text(arguments, "action", need=True)
     if action not in ("pause", "resume", "cancel"):
         raise ServiceError("action must be pause, resume or cancel.")
-    job = await job_service.find(ctx.session, ctx.user_id, _text(arguments, "job"))
+    job = await job_service.find(ctx.session, ctx.user_id, _text(arguments, "job"), here=_here(ctx))
     await get_runner().act(ctx.user_id, job.id, cast(JobAction, action))
-    return {"job": str(job.id), "title": job.title, "done": action}
+    # Resuming only queues it, so say what it is now and not what was asked for.
+    job = await job_service.get(ctx.session, job.id)
+    return {
+        "job": str(job.id),
+        "title": job.title,
+        "asked": action,
+        "stage": job_service.stage(job),
+        "standing": job_service.standing(job),
+    }
 
 
 # -- workspaces ---------------------------------------------------------------
@@ -141,21 +227,21 @@ async def _save_plan(ctx: ToolContext, arguments: Args) -> Args:
         conversation_id=ctx.conversation_id,
         workspace_id=ctx.workspace_id,
         replaces=replaces,
+        here=_here(ctx),
     )
 
 
 async def _show_plan(ctx: ToolContext, arguments: Args) -> Args:
-    return await plans.show(ctx.session, ctx.user_id, _text(arguments, "plan"))
+    return await plans.show(ctx.session, ctx.user_id, _text(arguments, "plan"), _here(ctx))
 
 
 async def _approve_plan(ctx: ToolContext, arguments: Args) -> Args:
-    return await plans.approve(ctx.session, ctx.user_id, _text(arguments, "plan"))
+    return await plans.approve(ctx.session, ctx.user_id, _text(arguments, "plan"), _here(ctx))
 
 
-async def _revise_plan(ctx: ToolContext, arguments: Args) -> Args:
-    saved = await plans.show(ctx.session, ctx.user_id, _text(arguments, "plan"))
-    key = _text(arguments, "task", need=True).casefold()
-    tasks = saved["tasks"]
+def _task_meant(tasks: list[dict[str, Any]], said: str) -> dict[str, Any]:
+    """The one task of a plan that these words name, by its key or its title."""
+    key = said.casefold()
     words = [w for w in re.findall(r"[a-z0-9]+", key) if w not in {"the", "my", "task"}]
     found = (
         [t for t in tasks if key == t["key"]]
@@ -167,17 +253,55 @@ async def _revise_plan(ctx: ToolContext, arguments: Args) -> Args:
     if len(found) > 1:
         titles = "; ".join(t["title"] for t in found[:5])
         raise ServiceError(f"{len(found)} tasks match “{key}”: {titles}. Which one?")
-    changes = {k: arguments[k] for k in ("due", "title", "priority") if k in arguments}
-    if not changes:
-        raise ServiceError("Give a new due date, title or priority.")
-    found[0].update(changes)
-    return await _save_plan(ctx, {**saved, "replaces": saved["plan"]})
+    return found[0]
+
+
+_CHANGEABLE = ("due", "title", "priority", "detail", "owner", "project", "depends_on")
+
+
+async def _revise_plan(ctx: ToolContext, arguments: Args) -> Args:
+    """Every change that was asked for, kept together as one new version."""
+    saved = await plans.show(ctx.session, ctx.user_id, _text(arguments, "plan"), _here(ctx))
+    tasks = cast(list[dict[str, Any]], saved["tasks"])
+    several = arguments.get("changes")
+    changes = [c for c in several if isinstance(c, dict)] if isinstance(several, list) else []
+    if arguments.get("task"):
+        own = plans.plain_names(arguments)
+        changes.append({k: own[k] for k in ("task", *_CHANGEABLE) if k in own})
+    new = arguments.get("add")
+    added = [t for t in new if isinstance(t, dict)] if isinstance(new, list) else []
+    for change in changes:
+        task = _task_meant(tasks, _text(change, "task", need=True))
+        if change.get("remove"):
+            tasks.remove(task)
+            continue
+        what = plans.plain_names({k: v for k, v in change.items() if k != "task"})
+        if unknown := set(what) - set(_CHANGEABLE) - {"remove"}:
+            raise ServiceError(f"A plan's task has no {', '.join(sorted(unknown))}.")
+        what.pop("remove", None)
+        if not what:
+            raise ServiceError(f"Say what changes about “{task['title']}”.")
+        task.update(what)
+    said = {
+        key: arguments[key]
+        for key in ("goals", "constraints", "decisions", "questions")
+        if arguments.get(key)
+    }
+    if not changes and not added and not said:
+        raise ServiceError("Say what changes: a task's due date, title or priority, or a new task.")
+    return await _save_plan(
+        ctx, {**saved, **said, "tasks": [*tasks, *added], "replaces": saved["plan"]}
+    )
 
 
 async def _prepare_plan(ctx: ToolContext, arguments: Args) -> Args:
-    job = await job_service.find_plan(ctx.session, ctx.user_id, _text(arguments, "plan"))
+    job = await job_service.find_plan(
+        ctx.session, ctx.user_id, _text(arguments, "plan"), _here(ctx)
+    )
     if job.contract.get("started"):
         raise ServiceError("That plan has already been started.")
+    if missing := plans.unplaced(job.contract):
+        raise ServiceError("Before it can start: " + " ".join(missing))
     return {
         "plan": str(job.id),
         "title": job.title,
@@ -202,28 +326,69 @@ async def _start_plan(ctx: ToolContext, arguments: Args) -> Args:
         raise ServiceError("The plan was changed after this was shown to you. Start it again.")
     started = await plans.start(ctx.session, ctx.user_id, plan_id)
     get_runner().start(plan_id)
-    return {"job": str(plan_id), "title": job.title, "state": "running", **started}
+    made = cast(dict[str, str], started["started"])
+    mine = sum(what.startswith("task:") for what in made.values())
+    handed = len({what for what in made.values() if what.startswith("job:")})
+    said = [f"{mine} of its tasks are now in your task list"] if mine else []
+    if handed:
+        said.append(f"{handed} piece{'s' if handed > 1 else ''} of work are queued for agents")
+    return {
+        "job": str(plan_id),
+        "title": job.title,
+        **started,
+        "say": f"The plan is started: {' and '.join(said)}. Nobody has begun the work yet.",
+    }
 
 
 # -- FirstMate and Codevisor --------------------------------------------------
 
 
-async def _engineering(_: ToolContext, __: Args) -> Args:
+_SESSION = {
+    "closed": "FirstMate is not open.",
+    "idle": "FirstMate is open and idle. It is not working on anything.",
+    "busy": "FirstMate itself is in the middle of a turn.",
+    "typing": "FirstMate is open, and someone has typed something there without sending it.",
+    "trust": f"FirstMate asks whether it may work in a folder. See: tmux attach -t {SESSION}",
+    "asking": f"FirstMate has a question on its screen. See: tmux attach -t {SESSION}",
+    "unclear": "FirstMate is open, but what it is doing could not be read.",
+}
+
+
+async def _engineering(ctx: ToolContext, _: Args) -> Args:
+    """An open window is not a worker, so the two are never reported as one."""
     mate, visor = FirstMate(), Codevisor()
-    ready, visible, opened = await asyncio.gather(mate.ready(), visor.status(), mate.session_open())
+    ready, visible, session = await asyncio.gather(mate.ready(), visor.status(), mate.session())
+    watching = session == "closed" and ready.receiving
+    detail = "FirstMate is open in a window of its own." if watching else _SESSION[session]
     report: Args = {
         "firstmate": {
-            "detail": ready.detail
-            if ready.receiving or not opened
-            else "FirstMate is open and idle. Give it work with engineering.delegate.",
-            "running": ready.receiving or opened,
+            "detail": detail if ready.installed else ready.detail,
+            "session": "open elsewhere" if watching else session,
         },
-        "codevisor": {"detail": visible.detail, "running": visible.running},
+        "codevisor": {"detail": visible.detail, "app_open": visible.running},
     }
     if ready.installed:
-        report["firstmate_unfinished"] = await mate.unfinished()
+        fleet = await mate.workers()
+        report["firstmate"] = {
+            **cast(dict[str, object], report["firstmate"]),
+            "workers_running": [task for task in fleet if task["state"] == "working"],
+            "workers_not_running": [task for task in fleet if task["state"] != "working"],
+        }
     if visible.running:
         report["codevisor_agents"] = await visor.agents()
+    given = [
+        job
+        for job in await job_service.recent(ctx.session, ctx.user_id, unfinished=True)
+        if job.external_system
+    ]
+    report["given_by_ray"] = [
+        {
+            "title": job.title,
+            "stage": job_service.stage(job),
+            "standing": job_service.standing(job),
+        }
+        for job in given
+    ]
     return report
 
 
@@ -241,10 +406,22 @@ async def _prepare_delegate(ctx: ToolContext, arguments: Args) -> Args:
     if to not in ("firstmate", "codevisor"):
         raise ServiceError("to must be firstmate or codevisor.")
     harness = provider = ""
+    opens: dict[str, str] = {}
     if to == "firstmate":
-        note = (await FirstMate().ready()).detail
-        if not FirstMate().installed:
-            raise ServiceError(note)
+        mate = FirstMate()
+        there = await mate.ready()
+        if not there.installed:
+            raise ServiceError(there.detail)
+        note = "FirstMate is open."
+        if await mate.session() == "closed" and not there.receiving:
+            opens = await _opening(ctx)
+            on = label_for(opens["provider"])
+            waiting = await mate.unfinished()
+            note = f"FirstMate is not open, so Ray opens it in the background, on {on}." + (
+                f" It then also goes on with {len(waiting)} unfinished tasks of its own."
+                if waiting
+                else ""
+            )
     else:
         status = await Codevisor().status()
         if not status.running:
@@ -257,26 +434,39 @@ async def _prepare_delegate(ctx: ToolContext, arguments: Args) -> Args:
         if not harness:
             raise ServiceError(f"Codevisor has no agent for {label_for(provider)}.")
         note = f"{label_for(provider)} does it, in a worktree of its own."
-    project = _text(arguments, "project", need=True)
-    if to == "firstmate":
+    project = _text(arguments, "project", need=to != "firstmate")
+    if not project:  # A question for FirstMate itself.
+        where = {"project": "", "path": "", "remote": ""}
+    elif to == "firstmate":
         where = await _project_place(project)
     else:  # Codevisor has its own list of projects, and finds the name in it.
         where = {"project": project, "path": "", "remote": ""}
-    return {
+    title, task = _text(arguments, "title", need=True)[:120], _text(arguments, "task", need=True)
+    context, used = await situation.for_worker(
+        ctx.session, ctx.user_id, _here(ctx), task, project=where["project"], path=where["path"]
+    )
+    if used:
+        note = f"{note} It also gets {' and '.join(used)} as background."
+    elif await mesh.shared(where["project"], where["path"]):
+        note = f"{note} The project is shared, so nothing from your notes or this talk goes along."
+    ready: Args = {
         "to": to,
-        "title": _text(arguments, "title", need=True)[:120],
+        "title": title,
         "project": where["project"],
         "project_path": where["path"],
         "remote": where["remote"],
-        "task": _text(arguments, "task", need=True),
+        "task": task,
         "acceptance": arguments.get("acceptance") or [],
         "constraints": arguments.get("constraints") or [],
+        "context": context,
+        "open": opens,
         "request": ctx.request,
         "workspace_id": str(ctx.workspace_id) if ctx.workspace_id else "",
         "note": note,
         "provider": provider,
         "harness": harness,
     }
+    return await not_twice(ctx, "engineering.delegate", cast(JobKind, to), ready)
 
 
 async def _delegate(ctx: ToolContext, arguments: Args) -> Args:
@@ -284,32 +474,44 @@ async def _delegate(ctx: ToolContext, arguments: Args) -> Args:
     return await start_job(ctx, kind, arguments)
 
 
-async def _prepare_firstmate(ctx: ToolContext, _: Args) -> Args:
-    mate = FirstMate()
-    if (await mate.ready()).receiving or await mate.session_open():
-        raise ServiceError(
-            "FirstMate is already open. Give it the work with engineering.delegate; Ray wakes it."
-        )
+async def _opening(ctx: ToolContext) -> dict[str, str]:
+    """On which account, model and effort FirstMate is opened."""
     # It is opened in Claude Code, so a route to anything else keeps Claude's own defaults.
     route = (await policy_service.read(ctx.session, ctx.user_id)).routes.get("coordinate")
-    claude = route is not None and route.provider.startswith("claude_")
-    return {
-        "unfinished": await mate.unfinished(),
-        "provider": route.provider if route and claude else "claude_cli",
-        "model": route.model if route and claude else "",
-        "effort": route.effort if route and claude else "",
-    }
+    if route is None or not route.provider.startswith("claude_"):
+        return {"provider": "claude_cli", "model": "", "effort": ""}
+    # The window is opened by a command line, which needs the exact name.
+    decision = await plans.route_for(ctx.session, ctx.user_id, "coordinate")
+    return {"provider": route.provider, "model": decision.model, "effort": decision.effort}
+
+
+async def _prepare_firstmate(ctx: ToolContext, _: Args) -> Args:
+    mate = FirstMate()
+    session = await mate.session()
+    if (await mate.ready()).receiving or session != "closed":
+        raise ServiceError(
+            f"{_SESSION.get(session, '')} It does not need starting. Give it the work with "
+            "engineering.delegate; Ray hands it over and wakes it.".strip()
+        )
+    return {"unfinished": await mate.unfinished(), **await _opening(ctx)}
 
 
 async def _start_firstmate(_: ToolContext, arguments: Args) -> Args:
-    folders = claude_profile_folders(get_settings().claude_profiles)
-    account = folders.get(_text(arguments, "provider"))
-    await FirstMate().start(
+    mate = FirstMate()
+    await mate.start(
         model=_text(arguments, "model"),
         effort=_text(arguments, "effort"),
-        account=str(account or ""),
+        provider=_text(arguments, "provider"),
     )
-    return {"started": True, "see_it": f"tmux attach -t {SESSION}"}
+    for _look_again in range(OPENING_LOOKS):
+        if (session := await mate.session()) not in ("closed", "unclear"):
+            break
+        await asyncio.sleep(1)
+    return {
+        "opened": session != "closed",
+        "say": _SESSION[session],
+        "see_it": f"tmux attach -t {SESSION}",
+    }
 
 
 def _firstmate_summary(arguments: Args) -> str:
@@ -329,10 +531,15 @@ def _firstmate_summary(arguments: Args) -> str:
 async def _prepare_repair(ctx: ToolContext, arguments: Args) -> Args:
     await asyncio.to_thread(itself.repository)
     errors = await asyncio.to_thread(itself.recent_errors, workspace_service.own_secrets())
-    return {
+    title, task = _text(arguments, "title", need=True)[:120], _text(arguments, "task", need=True)
+    context, _ = await situation.for_worker(
+        ctx.session, ctx.user_id, _here(ctx), task, project=itself.NAME
+    )
+    ready: Args = {
         "project": itself.NAME,
-        "title": _text(arguments, "title", need=True)[:120],
-        "task": _text(arguments, "task", need=True),
+        "title": title,
+        "task": task,
+        "context": context,
         "acceptance": arguments.get("acceptance") or [],
         "errors": errors if arguments.get("is_a_fault", True) else [],
         "base": await asyncio.to_thread(itself.revision),
@@ -342,6 +549,7 @@ async def _prepare_repair(ctx: ToolContext, arguments: Args) -> Args:
             _text(arguments, "provider"),
         ),
     }
+    return await not_twice(ctx, "ray.repair", "repair", ready)
 
 
 async def _repair(ctx: ToolContext, arguments: Args) -> Args:
@@ -530,15 +738,35 @@ _TASK = _schema(
     acceptance={**_LIST, "description": "What must be true when it is done."},
 )
 
-_PLAN = _about("Plan id or title. Omit for the latest plan.")
+_PLAN = _about("Plan id or title. Omit for the plan this conversation is about.")
 
 WORK_TOOLS: tuple[Tool, ...] = (
     Tool(
+        name="jobs.reply",
+        description="Tell FirstMate something about work it already has: an answer to its "
+        "question, a decision, or to go on another way. Never start the same work again.",
+        parameters=_schema(
+            "message",
+            job=_about("Words from its title. Omit for the one discussed here."),
+            message=_about("What the user decided or wants, standing on its own."),
+        ),
+        handler=_reply,
+        prepare=_prepare_reply,
+        side_effect=True,
+        asks_when=lambda arguments: not arguments.get("told"),
+        summarise=lambda a: f"Tell FirstMate about “{a.get('title')}”: {a.get('message')}",
+        timeout_seconds=90,
+    ),
+    Tool(
         name="jobs.list",
-        description="Background work: what is running, waiting or finished. Name one job to "
-        "get its result, changed files and checks.",
-        parameters=_schema(job=_about("An id, or words from its title.")),
+        description="Background work, checked with FirstMate and Codevisor right now: what is "
+        "really running, waiting or finished, and which worker does what. Name one job to get "
+        "its workers, result, changed files and checks.",
+        parameters=_schema(
+            job=_about("An id, words from its title, or 'it' for the one discussed here.")
+        ),
         handler=_jobs,
+        timeout_seconds=90,
     ),
     Tool(
         name="jobs.control",
@@ -617,14 +845,31 @@ WORK_TOOLS: tuple[Tool, ...] = (
     ),
     Tool(
         name="plans.revise",
-        description="Change one task on an unstarted plan. Other tasks and fields stay intact.",
+        description="Change an unstarted plan: any number of its tasks at once, new tasks, or "
+        "its goals and decisions. Everything not mentioned stays as it is. All of it becomes "
+        "one new version of the same plan, so make one call with every change.",
         parameters=_schema(
-            "task",
             plan=_PLAN,
-            task=_about("Task key or part of its title."),
-            title=_STRING,
-            due=_about("ISO date or time. Empty clears it."),
-            priority=_about("", enum=["high", "normal", "low"]),
+            changes={
+                "type": "array",
+                "items": _schema(
+                    "task",
+                    task=_about("Task key or part of its title."),
+                    title=_STRING,
+                    due=_about("ISO date or time, or 'tomorrow'. Empty clears it."),
+                    priority=_about("", enum=["high", "normal", "low"]),
+                    detail=_STRING,
+                    owner=_about("", enum=["you", "firstmate", "worker"]),
+                    project=_STRING,
+                    depends_on=_LIST,
+                    remove={"type": "boolean"},
+                ),
+            },
+            add={"type": "array", "items": _TASK, "description": "New tasks."},
+            goals=_LIST,
+            constraints=_LIST,
+            decisions=_LIST,
+            questions=_LIST,
         ),
         handler=_revise_plan,
     ),
@@ -649,7 +894,8 @@ WORK_TOOLS: tuple[Tool, ...] = (
     ),
     Tool(
         name="engineering.status",
-        description="Whether FirstMate and Codevisor are running, and what they are doing.",
+        description="Whether FirstMate and Codevisor are open, and which of their workers are "
+        "really running. An open window is not a running worker.",
         parameters=_schema(),
         handler=_engineering,
         timeout_seconds=120,
@@ -658,13 +904,13 @@ WORK_TOOLS: tuple[Tool, ...] = (
         name="engineering.delegate",
         description="Give engineering work to FirstMate, which coordinates several coding "
         "workers and opens pull requests, or to an agent in Codevisor if the user names it. "
-        "Asks the user first.",
+        "Also passes a question on to FirstMate when the user wants to ask it something: then "
+        "leave project out. Asks the user first.",
         parameters=_schema(
             "title",
-            "project",
             "task",
             title=_STRING,
-            project=_STRING,
+            project=_about("Leave it out only for a question to FirstMate itself."),
             task=_about("What to do, complete enough to stand on its own."),
             acceptance=_LIST,
             constraints=_LIST,
@@ -676,8 +922,13 @@ WORK_TOOLS: tuple[Tool, ...] = (
         side_effect=True,
         standing_allow_eligible=False,
         summarise=lambda args: (
-            f"Give {'Codevisor' if args.get('to') == 'codevisor' else 'FirstMate'} this work in "
-            f"{args.get('project')}: {str(args.get('task')).rstrip('.')}. {args.get('note')}"
+            (
+                f"Give {'Codevisor' if args.get('to') == 'codevisor' else 'FirstMate'} this work "
+                f"in {args['project']}: "
+                if args.get("project")
+                else "Ask FirstMate: "
+            )
+            + f"{str(args.get('task')).rstrip('.')}. {args.get('note')}"
         ),
         timeout_seconds=90,
     ),
