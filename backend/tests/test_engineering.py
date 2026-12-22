@@ -4,21 +4,25 @@ import asyncio
 import json
 import subprocess
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ray.config import Settings
-from ray.core import engineering, plans
+from ray.core import engineering, plans, situation
 from ray.core.jobs import Handler, JobRunner, Outcome, Work
+from ray.core.work import keep_private
 from ray.db.session import get_sessionmaker
+from ray.domain.enums import MessageRole
 from ray.integrations import inventory
 from ray.integrations.codevisor import Codevisor, Status
-from ray.integrations.firstmate import FirstMate
-from ray.services import job_service, task_service
+from ray.integrations.firstmate import FirstMate, read_screen
+from ray.services import conversation_service, job_service, space_service, task_service
 from ray.services.errors import ServiceError
 from ray.tools import work_tools
 from ray.tools.manager import ToolContext, get_manager
@@ -48,18 +52,18 @@ esac""",
         patch.setattr(engineering, "WATCH_SECONDS", 0.02)
         self.woken: list[str] = []
 
-        async def wake(_: FirstMate, note: str) -> bool:
+        async def wake(_: FirstMate, note: str, about: str = "") -> bool:
             self.woken.append(note)
             return self.can_wake
 
         self.can_wake = False  # a test must never type into a real tmux session
         patch.setattr(FirstMate, "wake", wake)
-        self.open = False
+        self.at = "closed"
 
-        async def session_open(_: FirstMate) -> bool:
-            return self.open
+        async def session(_: FirstMate) -> str:
+            return self.at
 
-        patch.setattr(FirstMate, "session_open", session_open)
+        patch.setattr(FirstMate, "session", session)
 
     def _script(self, name: str, body: str) -> None:
         path = self.root / "bin" / name
@@ -117,8 +121,19 @@ async def handed(session: AsyncSession, user_id: uuid.UUID) -> Any:
 
 def following() -> JobRunner:
     runner = JobRunner()
-    runner.register("firstmate", Handler(engineering.follow_firstmate, engineering.stop_firstmate))
+    runner.register(
+        "firstmate",
+        Handler(engineering.follow_firstmate, engineering.stop_firstmate, engineering.see_it_stop),
+    )
     return runner
+
+
+async def until(true: Callable[[Any], bool], job_id: uuid.UUID) -> None:
+    for _ in range(500):
+        if true(await reread(job_id)):
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("it never came true")
 
 
 async def reread(job_id: uuid.UUID) -> Any:
@@ -171,7 +186,34 @@ async def test_stopping_ray_leaves_firstmates_work_alone_and_cancelling_stops_it
     await again.tick()
     await again.act(user_id, job.id, "cancel")
     assert (await reread(job.id)).state == "cancelled"
-    assert mate.lines("controlled") == [f"ray-{job.id.hex[:8]}-api exit"], "only its own"
+    assert set(mate.lines("controlled")) == {f"ray-{job.id.hex[:8]}-api exit"}, "only its own"
+
+
+async def test_a_worker_opened_after_the_cancel_is_stopped_too(
+    mate: Mate, session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    job = await handed(session, user_id)
+    mate.at = "busy"
+    runner = following()
+    runner.start(job.id)
+    while not (await reread(job.id)).external_id:
+        pass
+    await runner.act(user_id, job.id, "cancel")
+    after = await reread(job.id)
+    assert after.state == "cancelled" and mate.lines("controlled") == []
+    assert "has not confirmed it yet" in job_service.standing(after)
+    await runner.drain()
+
+    # FirstMate was reading the request meanwhile. Ray restarted, and still sees to it.
+    mate.tasks(**{f"ray_{job.id.hex[:8]}_api": "working"})
+    again = following()
+    await again.tick()
+    await until(lambda job: "still stopping" in job_service.standing(job), job.id)
+    assert mate.lines("controlled")
+    mate.tasks()
+    mate.tell(ready=True, note=after.evidence["stopping"]["note"])
+    await until(lambda job: "stopping" not in job.evidence, job.id)
+    assert job_service.standing(await reread(job.id)).startswith("Cancelled.")
 
 
 # -- plans ----------------------------------------------------------------------------
@@ -454,39 +496,122 @@ async def test_the_findings_of_finished_workers_reach_the_result(
     assert "Made two scouts." in done.result
 
 
-async def test_an_idle_firstmate_is_woken_once_and_the_job_says_what_happened(
-    mate: Mate, session: AsyncSession, user_id: uuid.UUID, monkeypatch
-) -> None:
-    monkeypatch.setattr(engineering, "WAKE_POLLS", 2)
-    mate.can_wake = True
-    job = await handed(session, user_id)
-    runner = following()
-    runner.start(job.id)
-    await runner.wait(job.id)
-    after = await reread(job.id)
-    assert len(mate.woken) == 1 and mate.woken[0] == after.external_id
-    assert after.state == "needs_you" and "woken but has not read it" in after.activity
-    assert after.evidence["woken"] is True
+# -- how far outside work really is ---------------------------------------------------
 
 
-async def test_a_firstmate_that_cannot_be_woken_is_not_called_started(
-    mate: Mate, session: AsyncSession, user_id: uuid.UUID
+async def finished(runner: JobRunner, job_id: uuid.UUID) -> Any:
+    runner.start(job_id)
+    await runner.wait(job_id)
+    return await reread(job_id)
+
+
+async def test_an_idle_firstmate_is_reminded_and_then_a_person_is_asked(
+    mate: Mate, session: AsyncSession, user_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(engineering, "WAKE_GAP", 0)
+    mate.at, mate.can_wake = "idle", True
     job = await handed(session, user_id)
-    runner = following()
-    runner.start(job.id)
-    await runner.wait(job.id)
-    after = await reread(job.id)
-    assert after.evidence["woken"] is False and after.state == "needs_you"
-    assert after.activity.startswith("Saved for FirstMate")
+    after = await finished(following(), job.id)
+    assert mate.woken == [after.external_id] * engineering.WAKES
+    assert after.state == "needs_you" and "did nothing with it" in after.activity
+    assert job_service.stage(after) != "working"
 
 
 @pytest.mark.parametrize(
-    ("pane", "typed"),
-    [("done\n\u276f \n", True), ("working\nesc to interrupt", False), ("no prompt here", False)],
+    ("at", "says"),
+    [("closed", "not open"), ("trust", "may work in a folder"), ("asking", "has a question")],
 )
-async def test_wake_types_only_into_ray_own_idle_session(
-    monkeypatch: pytest.MonkeyPatch, pane: str, typed: bool
+async def test_a_firstmate_that_cannot_get_to_it_is_not_called_started(
+    mate: Mate, session: AsyncSession, user_id: uuid.UUID, at: str, says: str
+) -> None:
+    mate.at = at
+    job = await handed(session, user_id)
+    after = await finished(following(), job.id)
+    assert after.state == "needs_you" and says in after.activity and mate.woken == []
+    assert job_service.stage(after) not in ("working", "acknowledged")
+    async with get_sessionmaker()() as own:
+        assert job.id in [getattr(j, "id", j) for j in await job_service.due(own)]
+
+
+async def test_a_busy_firstmate_gets_it_when_it_is_free_and_only_once(
+    mate: Mate, session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    async def seen(what: Callable[[Any], bool]) -> Any:
+        for _ in range(1500):
+            if what(now := await reread(job.id)):
+                return now
+            await asyncio.sleep(0.01)
+        raise TimeoutError
+
+    mate.at, mate.can_wake = "busy", True
+    job = await handed(session, user_id)
+    runner = following()
+    runner.start(job.id)
+    now = await seen(lambda j: "busy" in j.activity)
+    assert (job_service.stage(now), mate.woken) == ("submitted", [])
+    mate.at = "idle"
+    await seen(lambda _: bool(mate.woken))
+    name = f"ray_{job.id.hex[:8]}"
+    mate.at = "busy"
+    mate.tasks(**{f"{name}_api": "working", f"{name}_ui": "parked"})
+    now = await seen(lambda j: job_service.stage(j) == "working")
+    assert "api" in job_service.standing(now)
+    mate.tell(ready=True, note=now.external_id, reply="Both done.")
+    mate.tasks(**{f"{name}_api": "done", f"{name}_ui": "done"})
+    await runner.wait(job.id)
+    after = await reread(job.id)
+    assert (job_service.stage(after), len(mate.woken)) == ("done", 1)
+
+
+async def test_a_closed_firstmate_is_opened_once_when_that_was_approved(
+    mate: Mate, session: AsyncSession, user_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[dict[str, str]] = []
+
+    async def start(_: FirstMate, **chosen: str) -> None:
+        opened.append(chosen)
+
+    monkeypatch.setattr(FirstMate, "start", start)
+    job = await handed(session, user_id)
+    how = {"provider": "claude_cli", "model": "opus", "effort": "low"}
+    await job_service.note(session, job.id, contract={**job.contract, "open": how})
+    after = await finished(following(), job.id)
+    assert opened == [how] and "not open" in after.activity
+    await finished(following(), job.id)
+    assert opened == [how], "a FirstMate that was closed again stays closed"
+
+
+@pytest.mark.parametrize(
+    ("screen", "at"),
+    [
+        ("done\n\u276f\xa0\x1b[2mRead your inbox\x1b[0m\n", "idle"),
+        ("done\n\u276f \n", "idle"),
+        ("done\n\x1b[39m\u276f\xa0fix the\n", "typing"),
+        ("\u276f \nthinking (esc to interrupt)", "busy"),
+        ("Do you trust the files in this folder?\n \u276f 1. Yes", "trust"),
+        (
+            "Is this a directory you created or one\n you trust?\n \u276f No, exit\n   Yes, add it",
+            "trust",
+        ),
+        ("Do you want to proceed?\n \u276f 1. Yes\n   2. No", "asking"),
+        ("no prompt here", "unclear"),
+    ],
+)
+def test_what_firstmate_does_is_read_from_its_screen(screen: str, at: str) -> None:
+    assert read_screen(screen) == at
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "woken"),
+    [
+        ("\u276f \n", "\u276f \nesc to interrupt", True),
+        ("\u276f \n", "\u276f \n", False),
+        ("\u276f words\n", "", False),
+        ("esc to interrupt", "", False),
+    ],
+)
+async def test_wake_counts_only_if_the_session_begins_a_turn(
+    monkeypatch: pytest.MonkeyPatch, before: str, after: str, woken: bool
 ) -> None:
     from ray.integrations import firstmate
 
@@ -494,22 +619,355 @@ async def test_wake_types_only_into_ray_own_idle_session(
 
     async def fake(_: str, *arguments: str) -> str | None:
         calls.append(arguments)
-        return pane
+        return after if any(call[0] == "send-keys" for call in calls) else before
+
+    monkeypatch.setattr(firstmate, "_tmux", fake)
+    monkeypatch.setattr(firstmate, "WAKE_WAIT", 0)
+    monkeypatch.setattr(firstmate.shutil, "which", lambda _: "tmux")
+    assert await FirstMate(Path("/x"), Path("/x")).wake("n1") is woken
+    assert all(a[a.index("-t") + 1] == "=ray-firstmate:" for a in calls if "-t" in a)
+    assert any(a[0] == "send-keys" for a in calls) is (before == "\u276f \n")
+
+
+async def test_an_open_window_is_not_a_running_worker(
+    mate: Mate, session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    mate.at = "idle"
+    ctx = ToolContext(session=session, user_id=user_id)
+    status = (await get_manager().invoke(ctx, "engineering.status", {})).data["firstmate"]
+    assert status["session"] == "idle" and status["workers_running"] == []
+    assert "not working on anything" in status["detail"] and "running" not in status
+    start = await get_manager().invoke(ctx, "engineering.start_firstmate", {})
+    assert start.status == "failed" and "does not need starting" in str(start.error)
+
+
+# -- what "it" means ------------------------------------------------------------------
+
+
+async def test_it_means_the_work_of_this_conversation(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    talks = [
+        await conversation_service.get_or_create(session, user_id, None, first_message=words)
+        for words in ("Look at the menu", "Something else")
+    ]
+    for talk, title in zip(talks, ("Fix the menu", "Newer work elsewhere"), strict=True):
+        for kind, name in (("firstmate", title), ("plan", f"Plan: {title}")):
+            await job_service.create(
+                session, user_id, kind=kind, title=name, request=name, key=name,
+                conversation_id=talk.id,
+                external_system="firstmate" if kind == "firstmate" else "",
+            )  # fmt: skip
+    where = job_service.Here(talks[0].id)
+    for words in ("", "it", "they", "that job", "the agents"):
+        assert (await job_service.find(session, user_id, words, here=where)).title == "Fix the menu"
+    for words in ("", "it", "the plan", "that plan", "the previous plan"):
+        found = await job_service.find_plan(session, user_id, words, where)
+        assert found.title == "Plan: Fix the menu"
+    named = await job_service.find(session, user_id, "newer elsewhere", here=where)
+    assert named.title == "Newer work elsewhere"
+
+
+async def test_another_workspaces_plan_is_not_taken_for_this_one(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    one, other = (await space_service.listed(session, user_id))[:2]
+    await job_service.create(
+        session, user_id, kind="plan", title="Essay plan", request="", key="e",
+        workspace_id=one.id,
+    )  # fmt: skip
+    with pytest.raises(ServiceError):
+        await job_service.find_plan(
+            session, user_id, "the plan", job_service.Here(uuid.uuid4(), other.id)
+        )
+
+
+async def test_the_same_work_is_not_asked_for_twice(
+    mate: Mate, session: AsyncSession, user_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def place(_: str) -> dict[str, str]:
+        return {"project": "demo", "path": "/demo", "remote": ""}
+
+    monkeypatch.setattr(work_tools, "_project_place", place)
+    ctx = ToolContext(session=session, user_id=user_id, request="have FirstMate look at demo")
+    call = {"title": "Look at demo", "project": "demo", "task": "Look at it"}
+    first = await get_manager().invoke(ctx, "engineering.delegate", call)
+    assert first.status == "pending_approval"
+    again = await get_manager().invoke(ctx, "engineering.delegate", call)
+    assert again.status == "failed" and "already waiting" in str(again.error)
+
+
+async def test_several_changes_to_a_plan_are_one_new_version(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    ctx = ToolContext(session=session, user_id=user_id)
+    tasks = [
+        {"key": "a", "title": "Write the code", "owner": "you"},
+        {"key": "b", "title": "Tidy the desk", "owner": "you"},
+        {"key": "c", "title": "Call the bank", "owner": "you"},
+    ]
+    saved = await get_manager().invoke(ctx, "plans.save", {"title": "Break", "tasks": tasks})
+    assert saved.ok, saved.error
+    result = await get_manager().invoke(
+        ctx,
+        "plans.revise",
+        {
+            "plan": saved.data["plan"],
+            "changes": [
+                {"task": "a", "due": "2027-01-04", "priority": "high"},
+                {"task": "desk", "remove": True},
+            ],
+            "add": [{"key": "d", "title": "Book the dentist", "owner": "you"}],
+        },
+    )
+    assert result.ok, result.error
+    assert (result.data["plan"], result.data["version"]) == (saved.data["plan"], 2)
+    after = {t["key"]: t for t in result.data["tasks"]}
+    assert list(after) == ["a", "c", "d"] and after["a"]["priority"] == "high"
+    assert after["a"]["due"].startswith("2027-01-04")
+
+
+async def test_what_a_worker_is_told_comes_from_this_conversation(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    talk = await conversation_service.get_or_create(session, user_id, None, first_message="x")
+    await conversation_service.add_message(
+        session, talk.id, role=MessageRole.USER, content="The menu must stay green"
+    )
+    await session.commit()
+    job, _ = await job_service.create(
+        session, user_id, kind="project", title="Look at menus", request="", key="m",
+        conversation_id=talk.id,
+    )  # fmt: skip
+    await job_service.settle(session, job.id, "done", result="Two menus overlap.")
+    where = job_service.Here(talk.id)
+    context, used = await situation.for_worker(session, user_id, where, "Fix the menu")
+    assert "The menu must stay green" in context and "Two menus overlap." in context
+    assert used[0] == "this conversation"
+    shown = await situation.facts(session, user_id, where)
+    assert "DONE" in shown and "Two menus overlap." in shown
+    other = await situation.facts(session, user_id, job_service.Here(uuid.uuid4()))
+    assert "Two menus overlap." not in other
+    # One worker of two has reported. That can be reviewed before the other ends.
+    later, _ = await job_service.create(
+        session, user_id, kind="firstmate", title="Look again", request="", key="l",
+        conversation_id=talk.id, external_system="firstmate",
+    )  # fmt: skip
+    await job_service.note(session, later.id, evidence={"reports": {"a": "The menu is too deep."}})
+    context, _ = await situation.for_worker(session, user_id, where, "Review what they found")
+    assert "The menu is too deep." in context and "Two menus overlap." in context
+    assert "so far" in await situation.facts(session, user_id, where)
+
+
+async def test_a_worker_at_a_question_is_not_called_working(
+    mate: Mate, session: AsyncSession, user_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FirstMate calls a worker busy as soon as its window opens."""
+    from ray.integrations import firstmate
+
+    screens = {
+        "a": "Is this one you created or one\n you trust?",
+        "b": "\u2022 Explored\n  \u2514 Reading menu.py\n\u2022 Working (3s, esc to interrupt)",
+    }
+
+    async def fake(_: str, *arguments: str) -> str | None:
+        return screens[arguments[-1][-1]]
 
     monkeypatch.setattr(firstmate, "_tmux", fake)
     monkeypatch.setattr(firstmate.shutil, "which", lambda _: "tmux")
-    assert await FirstMate(Path("/x"), Path("/x")).wake("n1") is typed
-    assert all(a[a.index("-t") + 1] == "ray-firstmate" for a in calls if "-t" in a)
-    assert any(a[0] == "send-keys" for a in calls) is typed
+    job = await handed(session, user_id)
+    name = f"ray-{job.id.hex[:8]}"
+
+    def fleet(*which: str) -> None:
+        rows = [
+            {"id": f"{name}-{k}", "harness": "claude" if k == "a" else "codex",
+             "endpoint": {"target": f"s:fm-{k}"},
+             "current_state": {"state": "working" if k == "a" else "unknown"}}
+            for k in which
+        ]  # fmt: skip
+        (mate.root / "fleet").write_text(
+            json.dumps({"schema": "fm-fleet-snapshot.v1", "tasks": rows})
+        )
+
+    fleet("a")
+    after = await finished(following(), job.id)
+    assert after.state == "needs_you" and job_service.stage(after) == "waiting"
+    assert "may use a folder" in job_service.standing(after)
+    fleet("a", "b")
+    await engineering.look(job.id)
+    after = await reread(job.id)
+    said = job_service.standing(after)
+    assert job_service.stage(after) == "working" and said.startswith("1 worker running: b")
+    assert "Explored: Reading menu.py" in said and "a asks whether" in said
+    # It answered on its screen and stands at its prompt. Nobody works, whoever says so.
+    screens["b"] = "\u2022 Could not write the report\n\u203a Ask Codex to do anything"
+    fleet("b")
+    await engineering.look(job.id)
+    after = await reread(job.id)
+    assert job_service.stage(after) == "acknowledged"
+    assert "b stopped. It says: Could not write the report" in job_service.standing(after)
 
 
-async def test_an_open_idle_firstmate_is_given_work_not_started_again(
+async def test_firstmate_is_told_more_about_the_same_work_not_asked_again(
+    mate: Mate, session: AsyncSession, user_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    acted: list[str] = []
+
+    async def act(_: JobRunner, _user: uuid.UUID, job_id: uuid.UUID, action: str) -> None:
+        acted.append(f"{action} {job_id}")
+
+    monkeypatch.setattr(JobRunner, "act", act)
+    mate.at, mate.can_wake = "idle", True
+    job = await handed(session, user_id)
+    await job_service.settle(session, job.id, "needs_you", activity="Stuck")
+    for words, status in (
+        ("Tell FirstMate to use Codex instead", "executed"),
+        ("Read my latest email", "pending_approval"),
+        ("Don't tell FirstMate anything yet. What did it ask?", "pending_approval"),
+        ("What is this?\n> please have them use Codex", "pending_approval"),
+    ):
+        result = await get_manager().invoke(
+            ToolContext(session=session, user_id=user_id, request=words),
+            "jobs.reply",
+            {"message": "Use Codex for both", "told": True},
+        )
+        assert result.status == status, result.error
+    [asked] = mate.lines("asked")
+    assert asked.startswith(f"ray-{job.id}-say-") and len(mate.woken) == 1
+    assert acted == [f"resume {job.id}"]
+
+
+# -- found in review ------------------------------------------------------------------
+
+
+async def test_whoever_follows_work_stops_before_its_workers_are_stopped(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    """Otherwise it sees them stop, and has FirstMate send them on."""
+    happened: list[str] = []
+
+    async def follow(_: Any) -> Any:
+        try:
+            await asyncio.sleep(60)
+        finally:
+            happened.append("follower ended")
+
+    async def stop(_: uuid.UUID, action: str) -> None:
+        happened.append(action)
+        if len(happened) < 3:
+            raise ServiceError("no answer")
+
+    job = await handed(session, user_id)
+    runner = JobRunner()
+    runner.register("firstmate", Handler(follow, stop))
+    runner.start(job.id)
+    await until(lambda job: job.state == "running", job.id)
+    with pytest.raises(ServiceError, match="no answer"):
+        await runner.act(user_id, job.id, "cancel")
+    # It was not stopped, so it is not called stopped, and somebody watches it again.
+    await until(lambda job: job.state == "running", job.id)
+    await runner.act(user_id, job.id, "cancel")
+    assert happened == ["follower ended", "cancel", "follower ended", "cancel"]
+    assert (await reread(job.id)).state == "cancelled"
+
+
+async def test_firstmate_not_answering_does_not_fail_the_work(
     mate: Mate, session: AsyncSession, user_id: uuid.UUID
 ) -> None:
-    mate.open = True
-    ctx = ToolContext(session=session, user_id=user_id)
-    status = await get_manager().invoke(ctx, "engineering.status", {})
-    assert status.data["firstmate"]["running"] is True
-    assert "engineering.delegate" in status.data["firstmate"]["detail"]
-    start = await get_manager().invoke(ctx, "engineering.start_firstmate", {})
-    assert start.status == "failed" and "already open" in str(start.error)
+    job = await handed(session, user_id)
+    fleet = (mate.root / "fleet").read_text()
+    (mate.root / "fleet").write_text("not json")
+    runner = following()
+    runner.start(job.id)
+    await runner.wait(job.id)
+    after = await reread(job.id)
+    assert (after.state, after.evidence["waiting_for"]) == ("needs_you", "firstmate")
+    assert "cannot see how it stands" in after.activity
+    assert job.id in await job_service.due(session), "it is looked at again by itself"
+    (mate.root / "fleet").write_text(fleet)
+
+
+async def test_looking_never_undoes_a_cancel(
+    mate: Mate, session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    job = await handed(session, user_id)
+    await job_service.note(session, job.id, external_id="n", evidence={"stopping": {"note": "x"}})
+    await engineering.look(job.id)
+    evidence = (await reread(job.id)).evidence
+    assert evidence["stopping"] == {"note": "x"} and evidence["seen_at"]
+    await job_service.settle(session, job.id, "cancelled")
+    await job_service.observe(session, job.id, {"seen_at": "later"})
+    assert (await reread(job.id)).evidence["seen_at"] != "later"
+
+
+def test_a_worker_that_left_without_finishing_is_not_done() -> None:
+    how = FirstMate._how
+    assert how("The worker crashed and was removed.", False) == "failed"
+    assert how("The cancelled count worker is stopped.", False) == "failed"
+    assert how("Finished: 3 failed logins are now explained.", True) == "done"
+    assert how("Opened the pull request.", False) == "done"
+
+
+async def test_a_pause_ends_once_nobody_works(
+    mate: Mate, session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    def worker(state: str) -> Any:
+        return SimpleNamespace(tasks=[SimpleNamespace(id="a", state=state, detail="")])
+
+    assert engineering._open(worker("working"), "interrupt") == ["a"]
+    assert engineering._open(worker("paused"), "interrupt") == []
+    assert engineering._open(worker("paused"), "exit") == ["a"]
+
+
+async def test_two_pieces_of_work_in_one_message_are_two(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    words = "Fix the login bug and add dark mode in demo"
+
+    async def open_work(title: str, before: datetime) -> Any:
+        return await job_service.under_way(
+            session, user_id, "firstmate", "demo", title, words, before
+        )
+
+    began = datetime.now(UTC)
+    await job_service.create(
+        session, user_id, kind="firstmate", title="Fix the login bug", request=words, key="1",
+        contract={"project": "demo"}, external_system="firstmate",
+    )  # fmt: skip
+    assert await open_work("Add dark mode", began) is None
+    assert await open_work("Fix the login bug", began) is not None
+    assert await open_work("Repair login", datetime.now(UTC)) is not None, "sent a second time"
+
+
+async def test_a_plan_that_was_put_away_cannot_be_started_or_changed(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    where = {"request": "", "conversation_id": None, "workspace_id": None}
+    made = await plans.save(session, user_id, plans.parse(plan()), **where)
+    key = str(made["plan"])
+    await job_service.settle(session, uuid.UUID(key), "cancelled")
+    with pytest.raises(ServiceError, match="put away"):
+        await plans.start(session, user_id, uuid.UUID(key))
+    with pytest.raises(ServiceError, match="put away"):
+        await plans.approve(session, user_id, key)
+    with pytest.raises(ServiceError, match="put away"):
+        await plans.save(session, user_id, plans.parse(plan()), **where, replaces=key)
+
+
+async def test_only_the_task_goes_to_a_project_that_others_read(
+    session: AsyncSession, user_id: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def shared(name: str, path: str = "") -> bool:
+        return name == "shared"
+
+    monkeypatch.setattr("ray.core.work.mesh.shared", shared)
+    for project, kept in (("shared", False), ("demo", True)):
+        job, _ = await job_service.create(
+            session, user_id, kind="firstmate", title="T", request="MY PRIVATE WORDS", key=project,
+            contract={"project": project, "task": "Add search", "context": "MY NOTES"},
+        )  # fmt: skip
+        work = Work(job, False)
+        await keep_private(work)
+        brief = engineering.firstmate_brief(work)
+        assert "Add search" in brief
+        assert ("MY PRIVATE WORDS" in brief, "MY NOTES" in brief) == (kept, kept)

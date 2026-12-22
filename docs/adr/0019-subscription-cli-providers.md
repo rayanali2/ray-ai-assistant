@@ -6,6 +6,14 @@ Accepted.
 
 Extended by 0023: Grok, Devin and Antigravity are added, and these providers can now use Ray's tools.
 
+Codex conversation now goes through one warm `codex app-server` (checked against Codex 0.172.0),
+which streams words and takes Ray's tools natively. A tool call is still only a request (ADR-0014):
+the Codex turn waits while Ray decides, and gets the result Ray hands back. Threads are ephemeral,
+have no environment (so no shell or files), and the owner's MCP servers, plugins and settings are
+switched off by name, because the app server has no `--ignore-user-config`. Codex's model list is
+copied without the tools it gives each model. `codex exec`, as described below, remains for work in
+a project and for when the app server cannot be used.
+
 ## Decision
 
 Support `claude_cli` (official Claude Code) and `codex_cli` (official OpenAI Codex)

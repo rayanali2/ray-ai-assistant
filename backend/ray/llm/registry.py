@@ -153,7 +153,10 @@ def _build(name: ProviderName, settings: Settings) -> LLMProvider:
         return _build_cli(name, settings)
     if name == "gemini":
         if not settings.gemini_api_key:
-            raise NotSetUpError("RAY_GEMINI_API_KEY is not set", provider="gemini")
+            raise NotSetUpError(
+                "it is not set up. Give it a key with ./scripts/ray configure-key",
+                provider="gemini",
+            )
         from ray.llm.providers.gemini import GeminiProvider
 
         return GeminiProvider(

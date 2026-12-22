@@ -12,13 +12,13 @@ from pathlib import Path
 from typing import Any
 
 from ray.config import get_settings
-from ray.core import addressing, plans
+from ray.core import addressing, plans, situation
 from ray.core.jobs import get_runner
 from ray.domain.work import Intent, JobKind
 from ray.llm.base import CompletionRequest, LLMError, LLMMessage
 from ray.llm.catalog import BY_NAME, CATALOG, ProviderEntry, label_for, resolve
 from ray.llm.registry import get_registry, pinned_provider, pinned_to
-from ray.services import job_service, workspace_service
+from ray.services import job_service, tool_service, workspace_service
 from ray.services.errors import ServiceError
 from ray.tools.manager import Tool, ToolContext
 
@@ -87,8 +87,23 @@ async def _ask(ctx: ToolContext, arguments: dict[str, object]) -> dict[str, obje
     ref = str(arguments.get("plan") or arguments.get("plan_id") or "")
     if ref or plans.review_requested(ctx.request) or plans.review_requested(task):
         task = await plans.review_prompt(
-            ctx.session, ctx.user_id, ctx.request or "Review the plan.", ref
+            ctx.session,
+            ctx.user_id,
+            ctx.request or "Review the plan.",
+            ref,
+            job_service.Here(ctx.conversation_id, ctx.workspace_id),
         )
+    else:
+        # They see nothing of this conversation, so what it is about goes with the question.
+        background, _ = await situation.for_worker(
+            ctx.session,
+            ctx.user_id,
+            job_service.Here(ctx.conversation_id, ctx.workspace_id),
+            task,
+            notes=False,
+        )
+        if background:
+            task = f"{task}\n\nBackground, for reference:\n{background}"
     results = await asyncio.gather(*(ask_provider(entry, task) for entry in entries))
     return {"results": list(results)}
 
@@ -103,13 +118,20 @@ def _coder(arguments: dict[str, object]) -> ProviderEntry:
 
 async def _prepare_change(ctx: ToolContext, arguments: dict[str, object]) -> dict[str, object]:
     project = await asyncio.to_thread(workspace_service.find, str(arguments.get("project", "")))
-    return {
+    title, task = str(arguments.get("title") or _task(arguments))[:120], _task(arguments)
+    here = job_service.Here(ctx.conversation_id, ctx.workspace_id)
+    context, _ = await situation.for_worker(
+        ctx.session, ctx.user_id, here, task, project=project.name
+    )
+    ready: dict[str, object] = {
         "project": project.name,
-        "title": str(arguments.get("title") or _task(arguments))[:120],
-        "task": _task(arguments),
+        "title": title,
+        "task": task,
+        "context": context,
         "acceptance": arguments.get("acceptance") or [],
         **await job_choices(ctx, "code", str(arguments.get("provider") or "")),
     }
+    return await not_twice(ctx, "providers.change_project", "project", ready)
 
 
 def named_provider(request: str, wanted: str) -> str:
@@ -192,6 +214,8 @@ async def start_job(
                 "task",
                 "acceptance",
                 "constraints",
+                "context",
+                "open",
                 "errors",
                 "base",
                 "harness",
@@ -204,7 +228,73 @@ async def start_job(
         external_system=kind if kind in ("firstmate", "codevisor") else "",
     )
     get_runner().start(job.id)
-    return {"job": str(job.id), "title": job.title, "state": "running"}
+    job = await _handed_over(ctx, job.id)
+    return {
+        "job": str(job.id),
+        "title": job.title,
+        "stage": job_service.stage(job),
+        "say": job_service.standing(job),
+    }
+
+
+HAND_OVER_SECONDS = 8
+
+
+async def _handed_over(ctx: ToolContext, job_id: uuid.UUID) -> Any:
+    """The job once it has left Ray's hands, or as it is after a few seconds.
+
+    Scheduling it is not the same as anybody having it, so what is reported comes from the
+    job's own record.
+    """
+    for _ in range(HAND_OVER_SECONDS * 4):
+        job = await job_service.get(ctx.session, job_id)
+        if job_service.stage(job) != "queued" and (job.activity or not job.external_system):
+            break
+        await asyncio.sleep(0.25)
+    return job
+
+
+async def not_twice(
+    ctx: ToolContext, tool: str, kind: JobKind, ready: dict[str, object]
+) -> dict[str, object]:
+    """Asking about work must not start it, or ask for approval of it, a second time.
+
+    The same work for somebody else is a new decision, so that is let through.
+    """
+    title, project = str(ready["title"]), str(ready["project"])
+
+    def whom(payload: dict[str, object]) -> tuple[object, ...]:
+        route = payload.get("route")
+        chosen = route if isinstance(route, dict) else {}
+        return payload.get("provider"), chosen.get("model"), chosen.get("effort")
+
+    for item in await tool_service.list_pending(ctx.session, ctx.user_id):
+        # Two pieces of work asked for in one message are two. The same message sent again is not.
+        same = str(item.payload.get("title")).lower() == title.lower() or (
+            item.created_at < ctx.began
+            and job_service.says_what(ctx.request)
+            and item.payload.get("request") == ctx.request
+        )
+        if (
+            same
+            and item.tool_name == tool
+            and item.conversation_id == ctx.conversation_id
+            and item.payload.get("project") == project
+            and whom(item.payload) == whom(ready)
+        ):
+            raise ServiceError(
+                f"“{item.payload.get('title')}” is already waiting for the user's approval. "
+                "Nothing has started. Tell them so; do not ask again."
+            )
+    job = await job_service.under_way(
+        ctx.session, ctx.user_id, kind, project, title, ctx.request, ctx.began
+    )
+    if job is not None:
+        raise ServiceError(
+            f"That was already asked for: “{job.title}”. {job_service.standing(job)} "
+            "Tell the user how it stands. Cancel it first to start over."
+        )
+    return ready
 
 
 async def _change(ctx: ToolContext, arguments: dict[str, object]) -> dict[str, object]:

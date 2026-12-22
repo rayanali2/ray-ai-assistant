@@ -38,6 +38,7 @@ def command(message: str) -> tuple[str, dict[str, object]] | None:
 
 
 _WRITES = {"plans.save", "plans.revise"}
+_OTHER_WRITES = {"tasks.create", "tasks.update", "calendar.create"}
 _PLAN = re.compile(r"\bplans?\b|\broadmap\b|\bbrain dump\b", re.I)
 _SAVE_REQUEST = re.compile(
     r"\b(?:save|store|persist|keep|record|file|update|revise)\b[^.!?\n]{0,60}\bplan\b"
@@ -63,6 +64,7 @@ class Answer:
         self.save_requested = bool(_SAVE_REQUEST.search(request))
         self.planning = bool(_PLAN.search(request)) or self.save_requested
         self.sent = ""
+        self.read_out = not re.search(r"\bstatus\b|\bwhere\b", request, re.I)
 
     async def stream(self, events: AsyncIterator[object]) -> AsyncIterator[TokenEvent]:
         hold = self.planning
@@ -82,12 +84,19 @@ class Answer:
                         )
                     )
                 )
-                if not hold:
-                    self.sent += event.text
-                    yield TokenEvent(text=event.text)
+                # Once something was really written this turn, saying so is true.
+                if not hold or self._kept():
+                    text = self.content[len(self.sent) :]
+                    self.sent = self.content
+                    yield TokenEvent(text=text)
             elif isinstance(event, AgentFinished):
                 self.content = event.content
                 self.speech = event.speech_text
+
+    def _kept(self) -> bool:
+        """Whether what was asked to be kept was, and nothing that was tried since failed."""
+        writes = [r for r in self.results if r.tool in _WRITES | _OTHER_WRITES]
+        return bool(writes) and writes[-1].ok
 
     def finish(self) -> str:
         """Return only the unsent suffix. Failed calls never depend on model wording."""
@@ -97,7 +106,12 @@ class Answer:
         if writes:
             last = writes[-1]
             if last.ok and last.data.get("plan"):
-                response = f"I saved “{last.data['title']}” in Planner."
+                # Its own words say what changed. Without any, the record does.
+                if not self.content.strip():
+                    version = int(str(last.data.get("version") or 1))
+                    response = f"I saved “{last.data['title']}” in Planner" + (
+                        f", now version {version}." if version > 1 else "."
+                    )
             else:
                 response = (
                     str(last.error)
@@ -115,6 +129,10 @@ class Answer:
                 response = f"“{last.data['title']}” is {status}. It is in Planner, under Plans."
             else:
                 response = last.error
+        elif self._kept():
+            pass
+        elif self.save_requested and "?" in self.content and not _RECEIPT.search(self.content):
+            pass  # It asks for what it needs first. That is the answer.
         elif self.save_requested:
             response = "I didn't save a plan this turn."
         elif (self.planning or plan_calls or _PLAN.search(self.content)) and (
@@ -124,8 +142,9 @@ class Answer:
         if response:
             self.content = (self.sent + "\n\n" if self.sent else "") + response
             spoken = self.content
-            if plan_calls and plan_calls[-1].tool == "plans.show" and plan_calls[-1].ok:
-                tasks = plan_calls[-1].data.get("tasks")
+            shown = plan_calls[-1] if plan_calls else None
+            if self.read_out and shown and shown.tool == "plans.show" and shown.ok:
+                tasks = shown.data.get("tasks")
                 if isinstance(tasks, list):
                     for task in tasks:
                         due = datetime.fromisoformat(task["due"]) if task.get("due") else None

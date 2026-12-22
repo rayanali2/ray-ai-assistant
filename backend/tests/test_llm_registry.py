@@ -172,7 +172,7 @@ def test_describe_explains_why_a_provider_is_unusable() -> None:
     registry = ProviderRegistry(_settings(llm_provider="gemini", gemini_api_key=""))
     described = {info.name: info for info in registry.describe()}
     assert described["gemini"].configured is False
-    assert "RAY_GEMINI_API_KEY" in described["gemini"].detail
+    assert "not set up" in described["gemini"].detail
     assert "mock" not in described
 
 

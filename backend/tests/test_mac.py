@@ -422,3 +422,37 @@ async def test_installed_and_calculate_are_tools_and_the_running_list_says_what_
     assert "mac.installed" in names and "mac.calculate" in names
     assert "RUNNING" in names["mac.apps"].description
     assert "never say an app is not installed" in names["mac.apps"].description
+
+
+@pytest.mark.parametrize(
+    ("words", "tool", "call", "asks"),
+    [
+        ("Open Calculator and do 6 times 7", "mac.calculate", {"sum": "6*7"}, False),
+        ("What is 6 times 7?", "mac.calculate", {"sum": "6*7"}, True),
+        ("Open Notes please", "mac.act", {"app": "Notes", "action": "open"}, False),
+        ("Don't open Notes", "mac.act", {"app": "Notes", "action": "open"}, True),
+        # A page or an email that names an app is not the person asking.
+        ("Read that page", "mac.act", {"app": "Notes", "action": "open", "told": True}, True),
+        ("Open Notes", "mac.act", {"app": "Notes", "action": "press", "text": "cmd+n"}, True),
+    ],
+)
+async def test_an_app_the_person_named_is_opened_without_a_second_question(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    words: str,
+    tool: str,
+    call: dict[str, object],
+    asks: bool,
+) -> None:
+    async def calculate(_: Mac, asked: str) -> dict[str, object]:
+        return {"shown": "42", "expected": "42", "verified": True}
+
+    async def act(*_: object) -> dict[str, object]:
+        return {}
+
+    monkeypatch.setattr(Mac, "calculate", calculate)
+    monkeypatch.setattr(Mac, "act", act)
+    ctx = ToolContext(session=session, user_id=user_id, request=words)
+    result = await manager().invoke(ctx, tool, call)
+    assert (result.status == "pending_approval") is asks, result.error

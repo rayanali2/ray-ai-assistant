@@ -69,6 +69,12 @@ function Account({ provider }: { provider: Provider }) {
       {provider.limits.length === 0
         ? <p className="quiet">No reading yet.</p>
         : soonest(provider.limits).map((limit) => <Gauge key={limit.key} limit={limit} />)}
+      {provider.allowance !== "" && (
+        <p className="quiet">
+          {provider.allowance}{" "}
+          {provider.allowance_url !== "" && <a href={provider.allowance_url} target="_blank" rel="noreferrer">Details</a>}
+        </p>
+      )}
     </div>
   );
 }

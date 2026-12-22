@@ -153,6 +153,11 @@ class Settings(BaseSettings):
         default_factory=list
     )
 
+    # Project folders that use the Founder Agent Mesh, besides those under project_roots.
+    mesh_projects: Annotated[list[str], NoDecode, BeforeValidator(_parse_list)] = Field(
+        default_factory=list
+    )
+
     # SleepyToken, which carries out approved work unattended. Empty means the one that
     # scripts/build-sleepytoken installed. The checksum, if set, must match it.
     sleepytoken_binary: str = ""
@@ -228,14 +233,20 @@ class Settings(BaseSettings):
     stt_model: str = "tiny"
     # Empty means guess from the sound, which a short question easily gets wrong.
     stt_language: str | None = "en"
+    # Names of your own that the recogniser should know, such as projects (CSV).
+    voice_names: Annotated[list[str], NoDecode, BeforeValidator(_parse_list)] = Field(
+        default_factory=list
+    )
     # Directory where downloaded Piper/openWakeWord models live. TTS resolves a
     # relative tts_voice against this directory.
     voice_models_dir: str = "~/.local/share/ray/voices"
-    # Which voice speaks. "kokoro:<name>" is a Kokoro voice (see ray.voice.providers.kokoro);
-    # anything else is the path to a Piper .onnx model, and a bare filename is resolved
-    # inside voice_models_dir. The owner's choice in Settings wins over this.
-    tts_voice: str = "kokoro:bf_emma"
-    # Spoken instead when the Kokoro files are missing.
+    # Which voice speaks. "pocket:<name>" is a Pocket TTS voice (see
+    # ray.voice.providers.pocket) and "kokoro:<name>" a Kokoro one; anything else is the
+    # path to a Piper .onnx model, and a bare filename is resolved inside voice_models_dir.
+    # The owner's choice in Settings wins over this. Without the Pocket TTS files Ray
+    # speaks with Kokoro.
+    tts_voice: str = "pocket:fantine"
+    # Spoken instead when neither Pocket TTS nor Kokoro is installed.
     tts_fallback_voice: str = "en_US-lessac-medium.onnx"
     kokoro_model: str = "kokoro-v1.0.onnx"
     tts_length_scale: float = 1.0

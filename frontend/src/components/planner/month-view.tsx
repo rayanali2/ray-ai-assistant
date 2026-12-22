@@ -1,22 +1,29 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, CalendarPlus, Plus, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarClock, CalendarPlus, Plus, Trash2, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
-import { TaskList } from "@/components/planner/today-view";
-import { createEvent } from "@/lib/calendar";
+import { SectionError } from "@/components/planner/section-error";
+import { TaskList, type TaskRowActions } from "@/components/planner/task-list";
+import { createEvent, type CalendarEvent } from "@/lib/calendar";
 import {
+  addDaysToKey,
   clock,
   dayKey,
+  DEFAULT_TIMEZONE,
   eventsOn,
+  formatDayKey,
   habitLogOn,
   inOrder,
   isDueOn,
-  monthGridOf,
+  monthGridKeysOf,
+  parseDayKey,
   routineDoneOn,
+  zonedDateTimeToIso,
   type PlannerData,
+  type PlannerSection,
 } from "@/lib/planner";
-import { createTask, type Task } from "@/lib/tasks";
+import { createTask } from "@/lib/tasks";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const QUARTERS_2027 = [
@@ -29,39 +36,50 @@ const QUARTERS_2027 = [
 export function MonthView({
   data,
   now,
-  finish,
+  tz = DEFAULT_TIMEZONE,
+  taskActions,
+  onMoveEvent,
+  onDeleteEvent,
   busy,
   reload,
+  retrySection,
+  retrying,
 }: {
   data: PlannerData;
   now: Date;
-  finish: (task: Task) => void;
+  tz?: string;
+  taskActions: TaskRowActions;
+  onMoveEvent: (event: CalendarEvent, targetDayKey: string) => Promise<void>;
+  onDeleteEvent: (event: CalendarEvent) => Promise<void>;
   busy: string | null;
   reload: () => Promise<void>;
+  retrySection: (section: PlannerSection) => Promise<void>;
+  retrying: PlannerSection | null;
 }) {
-  const [cursor, setCursor] = useState(() => ({ year: now.getFullYear(), month: now.getMonth() }));
-  const [selectedKey, setSelectedKey] = useState(() => dayKey(now));
+  const todayKey = dayKey(now, tz);
+  const todayParts = parseDayKey(todayKey);
+  const [cursor, setCursor] = useState(() => ({ year: todayParts.year, month: todayParts.month - 1 }));
+  const [selectedKey, setSelectedKey] = useState(() => todayKey);
   const [quickKind, setQuickKind] = useState<"none" | "task" | "event">("none");
   const [title, setTitle] = useState("");
   const [startTime, setStartTime] = useState("10:00");
   const [endTime, setEndTime] = useState("11:00");
   const [category, setCategory] = useState("school");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [movingEventId, setMovingEventId] = useState<string | null>(null);
+  const [moveEventDay, setMoveEventDay] = useState("");
 
-  const cells = monthGridOf(cursor.year, cursor.month);
-  const todayKey = dayKey(now);
-  const monthLabel = new Date(cursor.year, cursor.month, 1).toLocaleDateString(undefined, {
-    month: "long",
-    year: "numeric",
-  });
+  const cellKeys = monthGridKeysOf(cursor.year, cursor.month);
+  const monthKey = `${cursor.year}-${String(cursor.month + 1).padStart(2, "0")}-01`;
+  const monthLabel = formatDayKey(monthKey, { month: "long", year: "numeric" }, tz);
 
   const stepMonth = (delta: number) => {
-    const next = new Date(cursor.year, cursor.month + delta, 1);
-    setCursor({ year: next.getFullYear(), month: next.getMonth() });
+    const next = new Date(Date.UTC(cursor.year, cursor.month + delta, 1));
+    setCursor({ year: next.getUTCFullYear(), month: next.getUTCMonth() });
   };
 
-  const selectedDate = new Date(`${selectedKey}T12:00:00`);
-  const selectedEvents = eventsOn(data.events, selectedKey);
-  const selectedDue = inOrder(data.tasks).filter((task) => isDueOn(task, selectedKey));
+  const selectedEvents = eventsOn(data.events, selectedKey, tz);
+  const selectedDue = inOrder(data.tasks).filter((task) => isDueOn(task, selectedKey, tz));
   const selectedHabitsDone = data.state.habits.filter((h) => habitLogOn(h, selectedKey)?.completed).length;
   const selectedRoutinesDone = data.state.routines.filter((r) => routineDoneOn(r, selectedKey)).length;
   const selectedStudy = data.state.study_sessions
@@ -71,37 +89,45 @@ export function MonthView({
   const submitQuick = async (event: FormEvent) => {
     event.preventDefault();
     if (!title.trim()) return;
-    if (quickKind === "task") {
-      await createTask({
-        title: title.trim(),
-        description: "",
-        status: "todo",
-        priority: "medium",
-        category: category === "personal" ? null : category,
-        deadline: new Date(`${selectedKey}T23:59:00`).toISOString(),
-      }).catch(() => undefined);
-    } else if (quickKind === "event") {
-      const startDt = new Date(`${selectedKey}T${startTime}:00`);
-      const endDt = new Date(`${selectedKey}T${endTime}:00`);
-      if (endDt > startDt) {
+    setFormError(null);
+    try {
+      if (quickKind === "task") {
+        await createTask({
+          title: title.trim(),
+          description: "",
+          status: "todo",
+          priority: "medium",
+          category: category === "personal" ? null : category,
+          deadline: zonedDateTimeToIso(selectedKey, 23, 59, tz),
+        });
+      } else if (quickKind === "event") {
+        const [sh, sm] = startTime.split(":").map(Number);
+        const [eh, em] = endTime.split(":").map(Number);
+        const startIso = zonedDateTimeToIso(selectedKey, sh || 0, sm || 0, tz);
+        const endIso = zonedDateTimeToIso(selectedKey, eh || 0, em || 0, tz);
+        if (!(new Date(endIso) > new Date(startIso))) {
+          setFormError("End time must be after start time.");
+          return;
+        }
         await createEvent({
           title: title.trim(),
           description: "",
-          start_time: startDt.toISOString(),
-          end_time: endDt.toISOString(),
-        }).catch(() => undefined);
+          start_time: startIso,
+          end_time: endIso,
+        });
       }
+      setTitle("");
+      setQuickKind("none");
+      await reload();
+    } catch {
+      setFormError("Could not save item. Try again.");
     }
-    setTitle("");
-    setQuickKind("none");
-    await reload();
   };
 
   return (
     <>
       <header className="pl-heading">
         <div>
-          <span className="pl-eyebrow">Monthly calendar & consistency</span>
           <h1>{monthLabel}</h1>
         </div>
         <div className="pl-steps">
@@ -125,7 +151,7 @@ export function MonthView({
             type="button"
             className="pl-quiet"
             onClick={() => {
-              setCursor({ year: now.getFullYear(), month: now.getMonth() });
+              setCursor({ year: todayParts.year, month: todayParts.month - 1 });
               setSelectedKey(todayKey);
             }}
           >
@@ -137,18 +163,40 @@ export function MonthView({
         </div>
       </header>
 
+      {(data.errors.tasks || data.errors.events) && (
+        <div className="pl-err-stack">
+          {data.errors.tasks && (
+            <SectionError
+              message={data.errors.tasks}
+              onRetry={() => void retrySection("tasks")}
+              busy={retrying === "tasks"}
+            />
+          )}
+          {data.errors.events && (
+            <SectionError
+              message={data.errors.events}
+              onRetry={() => void retrySection("events")}
+              busy={retrying === "events"}
+            />
+          )}
+        </div>
+      )}
+
       <div className="pl-month-layout">
         <section className="pl-card pl-month-card" aria-label={monthLabel}>
           <div className="pl-month-dow" aria-hidden="true">
-            {WEEKDAYS.map((day) => <span key={day}>{day}</span>)}
+            {WEEKDAYS.map((day) => (
+              <span key={day}>{day}</span>
+            ))}
           </div>
           <div className="pl-month-grid">
-            {cells.map((cell) => {
-              const key = dayKey(cell);
-              const inMonth = cell.getMonth() === cursor.month;
-              const events = eventsOn(data.events, key);
-              const due = data.tasks.filter((t) => t.status !== "cancelled" && isDueOn(t, key));
-              const openDue = due.filter((t) => t.status !== "done");
+            {cellKeys.map((key) => {
+              const parts = parseDayKey(key);
+              const inMonth = parts.month - 1 === cursor.month;
+              const events = eventsOn(data.events, key, tz);
+              const openDue = data.tasks.filter(
+                (t) => t.status !== "cancelled" && t.status !== "done" && isDueOn(t, key, tz),
+              );
               const habitsTotal = data.state.habits.length;
               const habitsDone = data.state.habits.filter((h) => habitLogOn(h, key)?.completed).length;
               const level =
@@ -165,16 +213,17 @@ export function MonthView({
                   data-today={key === todayKey || undefined}
                   data-selected={key === selectedKey || undefined}
                   data-heat={level || undefined}
+                  aria-label={`${formatDayKey(key, { weekday: "long", month: "long", day: "numeric" }, tz)}${events.length ? `, ${events.length} events` : ""}${openDue.length ? `, ${openDue.length} due` : ""}`}
                   onClick={() => setSelectedKey(key)}
                 >
-                  <span className="pl-month-num">{cell.getDate()}</span>
+                  <span className="pl-month-num">{parts.day}</span>
                   <div className="pl-month-items">
                     {events.slice(0, 2).map((ev) => (
-                      <span key={ev.id} className="pl-month-pill">{ev.title}</span>
+                      <span key={ev.id} className="pl-month-pill">
+                        {ev.title}
+                      </span>
                     ))}
-                    {openDue.length > 0 && (
-                      <span className="pl-month-due">{openDue.length} due</span>
-                    )}
+                    {openDue.length > 0 && <span className="pl-month-due">{openDue.length} due</span>}
                     {events.length > 2 && <small>+{events.length - 2}</small>}
                   </div>
                 </button>
@@ -186,8 +235,8 @@ export function MonthView({
         <aside className="pl-card pl-day-detail" aria-label="Selected day details">
           <header className="pl-card-bar">
             <div>
-              <h2>{selectedDate.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}</h2>
-              <p>{selectedDate.getFullYear()}</p>
+              <h2>{formatDayKey(selectedKey, { weekday: "long", month: "short", day: "numeric" }, tz)}</h2>
+              <p>{parseDayKey(selectedKey).year}</p>
             </div>
             <div className="pl-btn-group">
               <button
@@ -208,14 +257,27 @@ export function MonthView({
           </header>
 
           {quickKind !== "none" && (
-            <form className="pl-event-form" onSubmit={(e) => void submitQuick(e)}>
+            <form
+              className="pl-event-form"
+              onSubmit={(e) => void submitQuick(e)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setQuickKind("none");
+              }}
+            >
               <div className="pl-card-bar">
                 <small>{quickKind === "task" ? "New deadline" : "New event"}</small>
-                <button type="button" className="pl-icon-ghost" aria-label="Close" onClick={() => setQuickKind("none")}>
+                <button
+                  type="button"
+                  className="pl-icon-ghost"
+                  aria-label="Close"
+                  onClick={() => setQuickKind("none")}
+                >
                   <X aria-hidden="true" />
                 </button>
               </div>
               <input
+                id="month-quick-title"
+                name="quick_title"
                 aria-label="Title"
                 placeholder={quickKind === "task" ? "Assignment or task…" : "Event title…"}
                 value={title}
@@ -223,26 +285,68 @@ export function MonthView({
                 autoFocus
               />
               {quickKind === "task" ? (
-                <select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
+                <select
+                  id="month-quick-category"
+                  name="quick_category"
+                  aria-label="Category"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                >
                   <option value="school">School</option>
                   <option value="gmi">GMI</option>
                   <option value="personal">Personal</option>
                 </select>
               ) : (
                 <div className="pl-form-pair">
-                  <input type="time" aria-label="Start" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
-                  <input type="time" aria-label="End" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
+                  <input
+                    id="month-quick-start"
+                    name="event_start"
+                    type="time"
+                    aria-label="Start"
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                  />
+                  <input
+                    id="month-quick-end"
+                    name="event_end"
+                    type="time"
+                    aria-label="End"
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                  />
                 </div>
               )}
-              <button type="submit" className="pl-primary-sm" disabled={!title.trim()}>Save</button>
+              {formError && (
+                <p className="pl-inline-err" role="alert">
+                  {formError}
+                </p>
+              )}
+              <button type="submit" className="pl-primary-sm" disabled={!title.trim()}>
+                Save
+              </button>
             </form>
           )}
 
-          <div className="pl-day-metrics">
-            <div><small>Habits</small><b>{selectedHabitsDone}/{data.state.habits.length}</b></div>
-            <div><small>Routines</small><b>{selectedRoutinesDone}/{data.state.routines.length}</b></div>
-            <div><small>Study</small><b>{selectedStudy}m</b></div>
-          </div>
+          {(data.state.habits.length > 0 || data.state.routines.length > 0 || selectedStudy > 0) && (
+            <div className="pl-day-metrics">
+              <div>
+                <small>Habits</small>
+                <b>
+                  {selectedHabitsDone}/{data.state.habits.length}
+                </b>
+              </div>
+              <div>
+                <small>Routines</small>
+                <b>
+                  {selectedRoutinesDone}/{data.state.routines.length}
+                </b>
+              </div>
+              <div>
+                <small>Study</small>
+                <b>{selectedStudy}m</b>
+              </div>
+            </div>
+          )}
 
           <div className="pl-detail-section">
             <h3>Events</h3>
@@ -252,10 +356,57 @@ export function MonthView({
               <ol className="pl-schedule">
                 {selectedEvents.map((ev) => (
                   <li key={ev.id}>
-                    <time>{clock(ev.start_time)}</time>
+                    <time>{clock(ev.start_time, tz)}</time>
                     <div>
                       <b>{ev.title}</b>
-                      <small>until {clock(ev.end_time)}{ev.location ? `, ${ev.location}` : ""}</small>
+                      <small>
+                        until {clock(ev.end_time, tz)}
+                        {ev.location ? `, ${ev.location}` : ""}
+                      </small>
+                      {movingEventId === ev.id && (
+                        <form
+                          className="pl-inline-move"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (!moveEventDay) return;
+                            void onMoveEvent(ev, moveEventDay).then(() => setMovingEventId(null));
+                          }}
+                        >
+                          <input
+                            id={`month-move-ev-${ev.id}`}
+                            name="move_event_day"
+                            type="date"
+                            aria-label="Move event to day"
+                            value={moveEventDay}
+                            onChange={(e) => setMoveEventDay(e.target.value)}
+                          />
+                          <button type="submit" className="pl-primary-sm">
+                            Move
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                    <div className="pl-row-actions">
+                      <button
+                        type="button"
+                        className="pl-icon-ghost"
+                        title="Move to another day"
+                        aria-label={`Move ${ev.title} to another day`}
+                        onClick={() => {
+                          setMovingEventId(movingEventId === ev.id ? null : ev.id);
+                          setMoveEventDay(addDaysToKey(selectedKey, 1));
+                        }}
+                      >
+                        <CalendarClock aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className="pl-icon-ghost"
+                        aria-label={`Delete ${ev.title}`}
+                        onClick={() => void onDeleteEvent(ev)}
+                      >
+                        <Trash2 aria-hidden="true" />
+                      </button>
                     </div>
                   </li>
                 ))}
@@ -265,7 +416,15 @@ export function MonthView({
 
           <div className="pl-detail-section">
             <h3>Deadlines</h3>
-            <TaskList tasks={selectedDue} now={now} finish={finish} busy={busy} empty="No deadlines on this day." />
+            <TaskList
+              tasks={selectedDue}
+              now={now}
+              tz={tz}
+              actions={taskActions}
+              busy={busy}
+              empty="No deadlines on this day."
+              compact
+            />
           </div>
         </aside>
       </div>

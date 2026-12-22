@@ -61,7 +61,9 @@ CODEX_EVENTS = [
 
 def fake_cli(tmp_path, body):
     binary = tmp_path / "fake-cli"
-    binary.write_text(f"#!{sys.executable}\nimport json, os, sys, time\n" + body)
+    # Codex is asked for its app server first. Without one, each call is its own process.
+    older = "if sys.argv[1:2] in (['app-server'], ['debug']): sys.exit(2)\n"
+    binary.write_text(f"#!{sys.executable}\nimport json, os, sys, time\n{older}" + body)
     binary.chmod(0o755)
     return str(binary)
 
@@ -127,7 +129,9 @@ async def test_cli_complete_and_stream(tmp_path, cls, events):
     ],
 )
 async def test_a_cli_fault_is_shown_and_only_a_missing_sign_in_hands_over(tmp_path, cls, body):
-    provider = cls(binary=fake_cli(tmp_path, body), timeout_seconds=0.6)
+    # Only the one that hangs should meet the limit, however busy the machine is.
+    limit = 0.6 if "sleep" in body else 15
+    provider = cls(binary=fake_cli(tmp_path, body), timeout_seconds=limit)
     with pytest.raises(ProviderUnavailableError) as failure:
         await provider.complete(REQUEST)
     if "logged in" in body or "authentication" in body:
@@ -274,7 +278,9 @@ def test_devin_gets_its_own_settings_without_the_owners_instructions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user = tmp_path / "config.json"
-    user.write_text('{"version": 1, "devin": {"org_id": "o"}}')
+    user.write_text(
+        '{"version": 1, "devin": {"org_id": "o"}, "local_tools_bypass_permissions": true}'
+    )
     monkeypatch.setattr("ray.llm.providers.devin_cli.USER_CONFIG", user)
     provider = DevinCLIProvider(binary="devin", model="", timeout_seconds=5)
     flag, path = provider.prepare(tmp_path, REQUEST)
@@ -283,7 +289,9 @@ def test_devin_gets_its_own_settings_without_the_owners_instructions(
     assert config["devin"] == {"org_id": "o"}
     assert not any(config["read_config_from"].values())
     assert "Read(**)" in config["permissions"]["deny"]
-    assert json.loads(user.read_text()) == {"version": 1, "devin": {"org_id": "o"}}
+    # An owner who lets Devin do anything in their own terminal has not said so for Ray.
+    assert config["local_tools_bypass_permissions"] is False
+    assert json.loads(user.read_text())["local_tools_bypass_permissions"] is True
 
 
 def test_grok_does_not_read_other_agents_personal_setup() -> None:

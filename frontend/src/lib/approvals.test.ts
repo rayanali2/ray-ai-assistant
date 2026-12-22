@@ -61,10 +61,10 @@ describe("approval outcome", () => {
   it("uses what the tool says plainly, so a prepared message is not called done", () => {
     expect(describeOutcome({ message: "That's done.", invocation: { result: { say: "Opened. NOT sent: press send." } } })).toBe("Opened. NOT sent: press send.");
   });
-  it("says that background work has only started", () => {
-    const text = describeOutcome({ message: "That's done.", invocation: { result: { job: "1", title: "Fix it", state: "running" } } });
-    expect(text).toContain("Started “Fix it”");
-    expect(text).not.toContain("done");
+  it("does not say that background work has started", () => {
+    const text = describeOutcome({ message: "That's done.", invocation: { result: { job: "1", title: "Fix it" } } });
+    expect(text).toContain("“Fix it” is handed over");
+    expect(text).not.toMatch(/started “|done/i);
   });
   it("uses the server's message for every other tool", () => {
     expect(describeOutcome({ message: "Task created ran successfully.", invocation: { result: {} } })).toBe("Task created ran successfully.");

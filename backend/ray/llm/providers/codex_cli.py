@@ -1,12 +1,32 @@
-"""Codex exec JSONL adapter; only completed agent messages are user-visible."""
+"""ChatGPT through the signed-in Codex CLI.
+
+Conversation goes through one warm app server and shows as it is written (``codex_server``).
+Work in a project, and conversation when that server cannot be used, is one ``codex exec``
+per call, which only shows complete messages.
+"""
 
 import asyncio
 import contextlib
 import json
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
-from ray.llm.base import CompletionRequest, LimitWindow, ModelInfo, Usage
+import structlog
+
+from ray.llm.base import (
+    Chunk,
+    CompletionRequest,
+    LimitWindow,
+    LLMError,
+    ModelInfo,
+    ProviderUnavailableError,
+    RateLimitedError,
+    Usage,
+)
 from ray.llm.providers.cli import CLIProvider, number
+from ray.llm.providers.codex_server import CodexServer, Failure, ServerGoneError
+
+log = structlog.get_logger()
 
 # Codex is a coding agent, and left alone it answers a chat message by exploring the
 # disk. In conversation it gets no shell, browser, or connected apps. Given a project,
@@ -35,6 +55,17 @@ _SCOPE = (
     "and never say a tool is unavailable when Ray lists it."
 )
 
+_SPENT = frozenset(
+    {
+        "usageLimitExceeded",
+        "rateLimitExceeded",
+        "sessionBudgetExceeded",
+        "apiKeySpendLimitExceeded",
+        "projectSpendLimitExceeded",
+        "organizationSpendLimitExceeded",
+    }
+)
+
 
 class CodexCLIProvider(CLIProvider):
     name = "codex_cli"
@@ -56,6 +87,53 @@ class CodexCLIProvider(CLIProvider):
             timeout_seconds=timeout_seconds,
             thorough_timeout=thorough_timeout,
         )
+        self.server = CodexServer(
+            environment=self.process_environment,
+            catalogue=lambda binary: self.listing(binary, "debug", "models"),
+            disabled=_NEVER + _SHELL,
+            scope=_SCOPE,
+            failure=self._turn_failure,
+            parse_limits=parse_rate_limits,
+        )
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[Chunk]:
+        binary = await asyncio.to_thread(self.executable)
+        if binary is not None and request.workspace is None and not self.server.resting:
+            shown = False
+            answer = self.server.stream(
+                binary,
+                request,
+                model=self.chosen_model(request),
+                seconds=self.timeout_for(request),
+            )
+            try:
+                # Closed here and now, so that stopping Ray's turn stops Codex's.
+                async with contextlib.aclosing(answer):
+                    async for chunk in answer:
+                        shown = shown or bool(chunk.text)
+                        yield chunk
+                return
+            except ServerGoneError as exc:
+                log.warning("codex.app_server_gone", reason=str(exc), shown=shown)
+                if shown:
+                    raise ProviderUnavailableError(
+                        "stopped before it finished its answer", provider=self.name
+                    ) from exc
+            except LLMError as exc:
+                exc.provider = self.name
+                raise
+        async for chunk in super().stream(request):
+            yield chunk
+
+    async def aclose(self) -> None:
+        await self.server.aclose()
+
+    def _turn_failure(self, failure: Failure) -> LLMError:
+        if failure.kind in _SPENT or failure.status == 429:
+            return RateLimitedError("out of allowance on this plan", provider=self.name)
+        if failure.kind == "unauthorized" or failure.status == 401:
+            return self.unavailable("not signed in")
+        return self.failure(failure.message, "reported an error")
 
     def arguments(self, request: CompletionRequest) -> list[str]:
         args = [

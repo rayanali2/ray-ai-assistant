@@ -8,6 +8,7 @@ shared *type* living next to it would drag the whole persistence layer into
 
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 
 
 @dataclass(frozen=True)
@@ -19,3 +20,4 @@ class RetrievedMemory:
     score: float
     similarity: float = 0.0
     importance: int = 3
+    noted: datetime | None = None

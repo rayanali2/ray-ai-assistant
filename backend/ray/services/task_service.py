@@ -13,6 +13,14 @@ from ray.services.errors import UnknownProjectError
 # difference is whether project_id is set.
 
 
+async def get_task(
+    session: AsyncSession, user_id: uuid.UUID, task_id: uuid.UUID
+) -> TaskRead | None:
+    stmt = select(Task).where(Task.id == task_id, Task.user_id == user_id)
+    task = (await session.execute(stmt)).scalar_one_or_none()
+    return TaskRead.model_validate(task) if task is not None else None
+
+
 async def list_tasks(
     session: AsyncSession,
     user_id: uuid.UUID,

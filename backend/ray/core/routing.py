@@ -33,17 +33,19 @@ _WORDING: tuple[tuple[Intent, str], ...] = (
         r"\b(?:have|ask|tell|get|let|give|hand|send|use)\b[^.?!]{0,80}\b(?:first\s?mate|codevisor)\b",
     ),
     (
-        "repair",
-        r"\b(?:fix|repair|improve|upgrade|change) (?:yourself|ray|your own|how you|the way you)\b"
-        r"|\b(?:bug|problem|something wrong) (?:in|with) (?:you|ray|yourself)\b",
-    ),
-    (
         "plan",
         r"\bbrain\s?dump\b|\b(?:make|write|draft|build|create|give me|need|work out)\s+"
         r"(?:me\s+)?(?:a|an|the|my)\s+(?:[\w-]+\s+){0,3}(?:plan|roadmap|strategy)\b"
+        r"|\b(?:apply|update|revise|change|adjust|improve|rework|fix|add|put|include)\b"
+        r"[^.?!]{0,80}\b(?:the|that|this|my|same|our)(?: same)? plan\b"
         r"|\bplan (?:out|this|how)\b|\bhelp me (?:plan|prioriti[sz]e)\b"
         r"|\b(?:make|turn|put|organi[sz]e)\s+(?:this|that|it|these|them|all of (?:this|that))\s+"
         r"into\s+(?:a\s+)?(?:plan|schedule|to-?do list)\b",
+    ),
+    (
+        "repair",
+        r"\b(?:fix|repair|improve|upgrade|change) (?:yourself|ray|your own|how you|the way you)\b"
+        r"|\b(?:bug|problem|something wrong) (?:in|with) (?:you|ray|yourself)\b",
     ),
     (
         "design",
@@ -59,6 +61,18 @@ _WORDING: tuple[tuple[Intent, str], ...] = (
 _INTENTS = tuple((intent, re.compile(wording, re.IGNORECASE)) for intent, wording in _WORDING)
 LONG = 1_200
 """Characters. Nobody talks for this long to ask one simple question."""
+
+
+_RECALL = re.compile(
+    r"\bremember\b|\bpriorit\w+|\bwhat do you know\b|\b(?:left|leave) off\b|\bcatch me up\b"
+    r"|\bmy (?:\w+ )?(?:projects?|goals|courses|semester|classes)\b|\bwhat (?:am i|was i|are my)\b",
+    re.IGNORECASE,
+)
+
+
+def recalls(message: str) -> bool:
+    """Whether the answer is in what the person already said or wrote down."""
+    return bool(_RECALL.search(message))
 
 
 def intent_of(message: str) -> Intent:
@@ -104,6 +118,10 @@ def decide(
         decision.provider, decision.model = named.entry.name, named.model
         decision.pinned, decision.model_said = True, bool(named.model)
         decision.reason = f"You asked for {' and '.join(n.entry.label for n in address.named)}."
+        usual = policy.routes.get("design")
+        if not named.model and usual and _claude(usual.provider) and _claude(named.entry.name):
+            # Another Claude account has the same models, so the one chosen for thinking holds.
+            decision.model = usual.model
     elif selected in BY_NAME:
         if decision.provider != selected:
             decision.model = ""
@@ -118,6 +136,10 @@ def decide(
         names = policy.alternates.get(decision.provider)
         decision.alternates = list(names) if names is not None else None
     return decision
+
+
+def _claude(provider: str) -> bool:
+    return provider.startswith("claude_")
 
 
 _KINDS: dict[Intent, str] = {

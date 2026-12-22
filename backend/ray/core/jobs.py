@@ -69,6 +69,8 @@ class Handler:
     run: Callable[[Work], Awaitable[Outcome]]
     stop: Callable[[uuid.UUID, JobAction], Awaitable[None]] | None = None
     """Passes a pause or cancel on to an outside system that does the work itself."""
+    see: Callable[[uuid.UUID], Awaitable[None]] | None = None
+    """Stays with that until the outside system has really stopped."""
 
 
 class JobRunner:
@@ -78,6 +80,9 @@ class JobRunner:
         self.draining = False
         self._tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
         self._asked: dict[uuid.UUID, JobState] = {}
+        self._held: set[uuid.UUID] = set()
+        """Being paused or cancelled right now, so nothing takes them up again meanwhile."""
+        self._stopping: dict[uuid.UUID, asyncio.Task[None]] = {}
         self._news = asyncio.Event()
         self._outside: set[uuid.UUID] = set()
         """Jobs that go on without Ray. Stopping Ray only stops it from watching."""
@@ -93,7 +98,7 @@ class JobRunner:
         """Begin, or go on with, a job. Harmless if it is already under way."""
         if self.draining:
             raise ServiceError("Ray is about to restart, so it is not starting new work.")
-        if job_id in self._tasks:
+        if job_id in self._tasks or job_id in self._held:
             return
         task = asyncio.create_task(self._carry_out(job_id))
         self._tasks[job_id] = task
@@ -116,19 +121,41 @@ class JobRunner:
             return
         async with get_sessionmaker()() as session:
             due = await job_service.due(session)
+            stopping = [
+                (job_id, (await job_service.get(session, job_id)).kind)
+                for job_id in await job_service.stopping(session)
+            ]
         for job_id in due:
             self.start(job_id)
+        for job_id, kind in stopping:
+            self._see_it_stop(job_id, kind)
+
+    def _see_it_stop(self, job_id: uuid.UUID, kind: str) -> None:
+        handler = self.handlers.get(kind)
+        if handler is None or handler.see is None or job_id in self._stopping or self.draining:
+            return
+        see = handler.see
+
+        async def watch() -> None:
+            try:
+                await see(job_id)
+            except RayError as exc:  # The next tick tries again.
+                log.warning("job.stop_unconfirmed", job_id=str(job_id), error=str(exc))
+
+        task = asyncio.create_task(watch())
+        self._stopping[job_id] = task
+        task.add_done_callback(lambda _: self._stopping.pop(job_id, None))
 
     async def act(self, user_id: uuid.UUID, job_id: uuid.UUID, action: JobAction) -> None:
         async with get_sessionmaker()() as session:
             job = await job_service.get(session, job_id, user_id)
+            if action == "resume" and job.kind == "plan" and not job.contract.get("started"):
+                raise ServiceError("This plan has not been approved. Ask Ray to start it.")
             if action not in job_service.actions(job):
                 raise ServiceError(
                     f"This job is {job.state.replace('_', ' ')}, so it cannot {action}."
                 )
             handler = self.handlers.get(job.kind)
-        if action == "resume" and job.kind == "plan" and not job.contract.get("started"):
-            raise ServiceError("This plan has not been approved. Ask Ray to start it.")
         if action == "resume":
             async with get_sessionmaker()() as session:
                 if job.state == "failed":
@@ -146,16 +173,29 @@ class JobRunner:
             self.start(job_id)
             return
         state: JobState = "paused" if action == "pause" else "cancelled"
-        if handler and handler.stop:
-            await handler.stop(job_id, action)
-        task = self._tasks.get(job_id)
-        if task is not None:
-            self._asked[job_id] = state
-            task.cancel()
-            _, still = await asyncio.wait({task}, timeout=15)
-            if still:
-                # It is recorded as stopped when it really has, in _carry_out.
-                raise ServiceError("It was told to stop but has not yet. Look again in a minute.")
+        stop = handler.stop if handler else None
+        self._held.add(job_id)
+        try:
+            task = self._tasks.get(job_id)
+            if task is not None:
+                # Whoever follows it goes first. It would see its workers stop and send them on.
+                self._asked[job_id] = "queued" if stop else state
+                task.cancel()
+                _, still = await asyncio.wait({task}, timeout=15)
+                if still:
+                    # It is recorded as stopped when it really has, in _carry_out.
+                    raise ServiceError(
+                        "It was told to stop but has not yet. Look again in a minute."
+                    )
+            if stop:
+                await stop(job_id, action)
+        except ServiceError:
+            self._held.discard(job_id)
+            if task is not None and stop:
+                self.start(job_id)  # It goes on, so it is followed again.
+            raise
+        finally:
+            self._held.discard(job_id)
         async with get_sessionmaker()() as session:
             await job_service.settle(session, job_id, state, activity=_STOPPED[state])
             parts = [
@@ -163,6 +203,7 @@ class JobRunner:
                 for part in await job_service.children(session, job_id)
                 if action in job_service.actions(part)
             ]
+        self._see_it_stop(job_id, job.kind)
         for part_id in parts:
             await self.act(user_id, part_id, action)
         self._news.set()
@@ -170,6 +211,8 @@ class JobRunner:
     async def drain(self) -> None:
         """Stop taking work and suspend what is running, keeping its files."""
         self.draining = True
+        for watching_stop in list(self._stopping.values()):
+            watching_stop.cancel()
         for job_id, task in list(self._tasks.items()):
             self._asked.setdefault(job_id, "queued" if job_id in self._outside else "interrupted")
             task.cancel()
@@ -282,7 +325,10 @@ def _install_handlers(runner: JobRunner) -> None:
     runner.register(night.KIND, Handler(night.carry_out))
     runner.register("repair", Handler(work.change_project))
     runner.register("plan", Handler(lambda job: plans.carry_out(job, runner)))
-    runner.register("firstmate", Handler(engineering.follow_firstmate, engineering.stop_firstmate))
+    runner.register(
+        "firstmate",
+        Handler(engineering.follow_firstmate, engineering.stop_firstmate, engineering.see_it_stop),
+    )
     runner.register("codevisor", Handler(engineering.follow_codevisor, engineering.stop_codevisor))
 
 

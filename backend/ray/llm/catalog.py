@@ -22,6 +22,8 @@ class ProviderEntry:
     aliases: tuple[str, ...]
     connect: str
     """The command or step that signs it in."""
+    spends_allowance: bool = True
+    """Whether what Ray asks of it draws on that allowance. A free model answers without."""
     reports_limits: bool = False
     """Whether it exposes a remaining allowance. If not, the person can enter one."""
     allowance: str = ""
@@ -77,7 +79,9 @@ _VENDORS: tuple[ProviderEntry, ...] = (
         connect="grok login",
         # Only through a separate tool that reads the same account.
         reports_limits=shutil.which("quota-axi") is not None,
-        allowance=(
+        allowance=""
+        if shutil.which("quota-axi")
+        else (
             "One weekly allowance shared by every Grok product. xAI publishes no fixed size. "
             "To see what is left, open grok in a terminal and type /usage."
         ),
@@ -93,9 +97,11 @@ _VENDORS: tuple[ProviderEntry, ...] = (
         aliases=("devin", "cognition"),
         connect="devin auth login",
         allowance=(
-            "Ray uses a Devin model that costs nothing on your plan. Paid models draw on the "
-            "team's shared credits, and there is no allowance per person."
+            "Ray uses a Devin model that costs nothing on your plan, so it answers even when "
+            "this is used up. Paid models draw on this quota."
         ),
+        reports_limits=True,
+        spends_allowance=False,
         allowance_url="https://app.devin.ai/settings/usage",
         reports_tokens=False,
     ),

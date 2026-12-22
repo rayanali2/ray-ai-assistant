@@ -17,9 +17,9 @@ type Invocation = components["schemas"]["ToolInvocationRead"];
  */
 export function ApprovalQueue({ items }: { items: Invocation[] }) {
   const router = useRouter();
-  const { refreshApprovals, setDelegate, setOutcome } = useDashboard();
+  // What came of a decision is kept outside this list, which closes with its last request.
+  const { refreshApprovals, setDelegate, outcome, setOutcome } = useDashboard();
   const [acting, setActing] = useState<Set<string>>(new Set());
-  const [failure, setFailure] = useState<string | null>(null);
 
   if (items.length === 0) return null;
 
@@ -35,13 +35,16 @@ export function ApprovalQueue({ items }: { items: Invocation[] }) {
       });
       if (!response.ok) {
         const error = await response.json().catch(() => ({ detail: "It did not work." }));
-        setFailure(String(error.detail ?? "It did not work."));
+        setOutcome(String(error.detail ?? "It did not work."));
       } else {
-        setFailure(null);
-        if (action === "approve") setOutcome(describeOutcome(await response.json()));
+        setOutcome(action === "approve" ? describeOutcome(await response.json()) : "Rejected. Nothing was done.");
         router.refresh();
       }
       await refreshApprovals();
+    } catch {
+      // The answer was lost, not the action. It may have run, so it is not offered again blindly.
+      setOutcome("The connection dropped before Ray could say whether that ran. Check Workflows or ask Ray before you try again.");
+      await refreshApprovals().catch(() => undefined);
     } finally {
       setDelegate(null);
       setActing((prev) => {
@@ -54,7 +57,7 @@ export function ApprovalQueue({ items }: { items: Invocation[] }) {
 
   return (
     <section className="approvals" aria-label="Waiting for your approval">
-      {typeof failure === "string" && <p role="alert" className="note-error">{failure}</p>}
+      {outcome && <p role="status" className="text-sm text-hud-muted">{outcome}</p>}
       <ul>
         {items.map((item) => (
           <ApprovalItem key={String(item.id)} item={item} acting={acting} onDecide={decide} />

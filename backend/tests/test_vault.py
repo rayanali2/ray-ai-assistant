@@ -153,3 +153,34 @@ async def test_a_deliberate_search_uses_the_vault_from_the_settings(
     assert found["matches"][0]["path"] == "Projects/Greenhouse.md"
     note = await call("knowledge.read", {"path": "Projects/Greenhouse.md"})
     assert "4 March" in note["content"]
+
+
+async def test_what_was_told_before_is_found_through_the_vaults_own_index(
+    session: AsyncSession, user_id: uuid.UUID, tmp_path: Path
+) -> None:
+    (tmp_path / "AI Context.md").write_text(
+        "| If the task needs | Read |\n| --- | --- |\n"
+        "| What is active, shipped or paused | [[Now/Status]] |\n"
+        "| Any ACME project or roadmap | [[Acme/Roadmap]] and [[Acme/Sources]] |\n"
+        "| University context | [[Study]] |\n| Gone | [[Missing roadmap]] |\n"
+    )
+    for name, text in (
+        ("Now/Status", "Two things are under way."),
+        ("Acme/Roadmap", "Ship the menu first."),
+        ("Acme/Sources", "Old papers."),
+        ("Study", "Six courses."),
+    ):
+        path = tmp_path / f"{name}.md"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+    settings = Settings(llm_provider="mock", obsidian_vault=str(tmp_path))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("ray.services.integration_service.get_settings", lambda: settings)
+
+        async def ask(question: str) -> tuple[str, ...]:
+            found = await knowledge_service.recalled(session, user_id, question, settings)
+            return found.sources
+
+        assert (await ask("What do you remember about my ACME project?"))[0] == "Acme/Roadmap.md"
+        assert (await ask("Where did we leave off?"))[0] == "Now/Status.md"
+        assert (await ask("What are my classes this semester?"))[0] == "Study.md"

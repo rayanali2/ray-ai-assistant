@@ -427,6 +427,281 @@
         ]
       }
     },
+    "/planner/plans/{plan_id}": {
+      "get": {
+        "tags": [
+          "planner"
+        ],
+        "summary": "Read Plan",
+        "operationId": "read_plan_planner_plans__plan_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "planner"
+        ],
+        "summary": "Edit Plan",
+        "operationId": "edit_plan_planner_plans__plan_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/planner/plans/{plan_id}/approve": {
+      "post": {
+        "tags": [
+          "planner"
+        ],
+        "summary": "Approve Plan",
+        "operationId": "approve_plan_planner_plans__plan_id__approve_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/planner/plans/{plan_id}/start": {
+      "post": {
+        "tags": [
+          "planner"
+        ],
+        "summary": "Start Plan",
+        "operationId": "start_plan_planner_plans__plan_id__start_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanStartRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/planner/plans/{plan_id}/review": {
+      "post": {
+        "tags": [
+          "planner"
+        ],
+        "summary": "Review Plan",
+        "operationId": "review_plan_planner_plans__plan_id__review_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PlanReviewRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanReviewRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/planner/extract": {
       "post": {
         "tags": [
@@ -565,6 +840,56 @@
             }
           }
         }
+      }
+    },
+    "/planner/habits/reorder": {
+      "put": {
+        "tags": [
+          "planner"
+        ],
+        "summary": "Reorder Habits",
+        "operationId": "reorder_habits_planner_habits_reorder_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HabitReorderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlannerHabitRead"
+                  },
+                  "type": "array",
+                  "title": "Response Reorder Habits Planner Habits Reorder Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/planner/habits": {
@@ -766,6 +1091,56 @@
             }
           }
         }
+      }
+    },
+    "/planner/routines/reorder": {
+      "put": {
+        "tags": [
+          "planner"
+        ],
+        "summary": "Reorder Routines",
+        "operationId": "reorder_routines_planner_routines_reorder_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutineReorderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlannerRoutineRead"
+                  },
+                  "type": "array",
+                  "title": "Response Reorder Routines Planner Routines Reorder Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/planner/routines": {
@@ -4096,7 +4471,7 @@
           "voice"
         ],
         "summary": "Preview Voice",
-        "description": "A few seconds of the chosen voice as one WAV file.",
+        "description": "A short or longer passage in the chosen voice, as one WAV file.",
         "operationId": "preview_voice_voice_preview_post",
         "requestBody": {
           "content": {
@@ -4604,6 +4979,25 @@
             ],
             "title": "State"
           },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "approved",
+              "queued",
+              "submitted",
+              "acknowledged",
+              "working",
+              "waiting",
+              "paused",
+              "interrupted",
+              "done",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Stage",
+            "default": "queued"
+          },
           "activity": {
             "type": "string",
             "title": "Activity"
@@ -4971,16 +5365,22 @@
             "title": "Text"
           },
           "timezone": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Timezone"
           }
         },
         "type": "object",
         "required": [
-          "text",
-          "timezone"
+          "text"
         ],
         "title": "ExtractRequest"
       },
@@ -4996,6 +5396,25 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HabitReorderRequest": {
+        "properties": {
+          "habit_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Habit Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "habit_ids"
+        ],
+        "title": "HabitReorderRequest"
       },
       "HealthResponse": {
         "properties": {
@@ -5435,6 +5854,30 @@
             },
             "type": "array",
             "title": "Actions"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "approved",
+              "queued",
+              "submitted",
+              "acknowledged",
+              "working",
+              "waiting",
+              "paused",
+              "interrupted",
+              "done",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Stage",
+            "default": "queued"
+          },
+          "standing": {
+            "type": "string",
+            "title": "Standing",
+            "default": ""
           }
         },
         "type": "object",
@@ -6081,6 +6524,66 @@
         ],
         "title": "PlanRead"
       },
+      "PlanReviewRead": {
+        "properties": {
+          "plan": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Plan"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "feedback": {
+            "type": "string",
+            "title": "Feedback"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          }
+        },
+        "type": "object",
+        "required": [
+          "plan",
+          "version",
+          "feedback",
+          "provider",
+          "model"
+        ],
+        "title": "PlanReviewRead"
+      },
+      "PlanReviewRequest": {
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Prompt",
+            "default": "Review this plan concisely: check missing dependencies, unrealistic deadlines, unclear tasks, and suggest concrete improvements."
+          }
+        },
+        "type": "object",
+        "title": "PlanReviewRequest"
+      },
+      "PlanStartRequest": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "title": "PlanStartRequest"
+      },
       "PlanTask": {
         "properties": {
           "key": {
@@ -6163,6 +6666,152 @@
           "title"
         ],
         "title": "PlanTask"
+      },
+      "PlanTaskWrite": {
+        "properties": {
+          "key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 3,
+            "title": "Title"
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Detail",
+            "default": ""
+          },
+          "owner": {
+            "type": "string",
+            "enum": [
+              "you",
+              "firstmate",
+              "worker"
+            ],
+            "title": "Owner",
+            "default": "you"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "high",
+              "normal",
+              "low"
+            ],
+            "title": "Priority",
+            "default": "normal"
+          },
+          "project": {
+            "type": "string",
+            "title": "Project",
+            "default": ""
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider",
+            "default": ""
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Depends On"
+          },
+          "acceptance": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Acceptance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "PlanTaskWrite"
+      },
+      "PlanUpdateRequest": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 3,
+            "title": "Title"
+          },
+          "goals": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Goals"
+          },
+          "constraints": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Constraints"
+          },
+          "decisions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Decisions"
+          },
+          "questions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Questions"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/PlanTaskWrite"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Tasks"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "tasks",
+          "version"
+        ],
+        "title": "PlanUpdateRequest"
       },
       "PlannerCourseCreate": {
         "properties": {
@@ -6940,6 +7589,11 @@
             "format": "date",
             "title": "Today"
           },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone",
+            "default": "America/Toronto"
+          },
           "habits": {
             "items": {
               "$ref": "#/components/schemas/PlannerHabitRead"
@@ -7186,6 +7840,15 @@
           "voice": {
             "type": "string",
             "title": "Voice"
+          },
+          "passage": {
+            "type": "string",
+            "enum": [
+              "short",
+              "long"
+            ],
+            "title": "Passage",
+            "default": "short"
           }
         },
         "type": "object",
@@ -7632,6 +8295,34 @@
         ],
         "title": "Route",
         "description": "Who does a kind of work by default. Empty means the provider's own default."
+      },
+      "RoutineReorderRequest": {
+        "properties": {
+          "period": {
+            "type": "string",
+            "enum": [
+              "morning",
+              "evening"
+            ],
+            "title": "Period"
+          },
+          "routine_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Routine Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "period",
+          "routine_ids"
+        ],
+        "title": "RoutineReorderRequest"
       },
       "TaskCreate": {
         "properties": {
@@ -8343,6 +9034,10 @@
           "ready": {
             "type": "boolean",
             "title": "Ready"
+          },
+          "default": {
+            "type": "boolean",
+            "title": "Default"
           }
         },
         "type": "object",
@@ -8350,7 +9045,8 @@
           "id",
           "label",
           "description",
-          "ready"
+          "ready",
+          "default"
         ],
         "title": "VoiceOption"
       },

@@ -48,6 +48,8 @@ class AgentContext:
     """The date and time where the person is, so no model has to look it up or guess."""
     workspace: str = ""
     """Where this conversation belongs, and what applies there."""
+    situation: str = ""
+    """How work, approvals and plans really stand, read from the records for this turn."""
     withheld: tuple[str, ...] = ()
     """Prefixes of tools this turn must not use."""
 

@@ -36,12 +36,19 @@ def environment(**extra: str) -> dict[str, str]:
     return kept | extra
 
 
-async def run(argv: list[str], *, env: dict[str, str] | None = None, seconds: float = 30) -> Output:
+async def run(
+    argv: list[str],
+    *,
+    env: dict[str, str] | None = None,
+    cwd: str | None = None,
+    seconds: float = 30,
+) -> Output:
     """Run it to the end. A command that does not finish in time is killed."""
     try:
         process = await asyncio.create_subprocess_exec(
             *argv,
             env=env or environment(),
+            cwd=cwd,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,

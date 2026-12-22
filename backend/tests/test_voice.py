@@ -27,6 +27,7 @@ from ray.voice.base import (
 from ray.voice.manager import VoiceManager, VoiceSession
 from ray.voice.providers.kokoro import KokoroTextToSpeech
 from ray.voice.providers.local import LocalSpeechToText, LocalTextToSpeech, LocalWakeWord
+from ray.voice.providers.pocket import PocketTextToSpeech
 from tests.conftest import TEST_TOKEN
 
 
@@ -38,6 +39,8 @@ def fake_manager() -> VoiceManager:
     manager.tts = MagicMock(spec=LocalTextToSpeech)
     manager.kokoro = MagicMock(spec=KokoroTextToSpeech)
     manager.kokoro.info.return_value = VoiceProviderInfo("kokoro_tts", False, "test")
+    manager.pocket = MagicMock(spec=PocketTextToSpeech)
+    manager.pocket.info.return_value = VoiceProviderInfo("pocket_tts", False, "test")
     manager.wake = MagicMock(spec=LocalWakeWord)
     return manager
 
@@ -124,15 +127,17 @@ async def test_voice_session_full_turn(
 async def test_voice_session_barge_in(
     fake_manager: VoiceManager, mock_websocket: AsyncMock
 ) -> None:
-    """A barge message cancels the current turn and returns to listening."""
+    """A barge stops the voice and returns to listening. The answer is left alone."""
     session = VoiceSession(fake_manager, __import__("uuid").uuid4())
     session.state = "speaking"
     session.current_task = asyncio.create_task(asyncio.sleep(10))
 
     await session._handle_text(mock_websocket, json.dumps({"type": "barge"}))
+    await asyncio.sleep(0)
 
-    assert session.current_task is None or session.current_task.cancelled()
+    assert not session.current_task.done()
     assert session.state == "listening"
+    session.current_task.cancel()
 
 
 @pytest.mark.parametrize("armed", [False, True])
@@ -146,10 +151,13 @@ async def test_stt_decode_error_reaches_client_and_resets_state(
     session = VoiceSession(fake_manager, __import__("uuid").uuid4())
     session.audio_buffer.extend(b"OggSencoded")
     await session._handle_text(mock_websocket, json.dumps({"type": "stop"}))
+    assert session.current_task is not None
+    await session.current_task
     messages = _messages_from(mock_websocket)
-    assert {"type": "error", "message": "ffmpeg is required to decode browser audio"} in messages
+    message = "ffmpeg is required to decode browser audio"
+    # Nothing was on screen yet, so no answer is lost with it.
+    assert {"type": "error", "message": message, "lost": False} in messages
     assert session.state == ("armed" if armed else "idle")
-    assert session.current_task is None
 
 
 async def test_voice_session_wake_word_arms_listening(

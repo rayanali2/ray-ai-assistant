@@ -29,7 +29,7 @@ from ray.agents.planning import PlanningAgent
 from ray.agents.research import ResearchAgent
 from ray.agents.router import ExecutiveRouter, RoutingDecision
 from ray.config import Settings, get_settings
-from ray.core import addressing, plan_turn, plans, routing
+from ray.core import addressing, plan_turn, plans, routing, situation
 from ray.core.contracts import RayRequest, TraceEvent, TraceStage
 from ray.core.events import (
     ApprovalEvent,
@@ -61,6 +61,7 @@ from ray.services import (
     activity_service,
     agent_service,
     conversation_service,
+    job_service,
     knowledge_service,
     policy_service,
     provider_service,
@@ -104,15 +105,13 @@ def _withheld(asked: tuple[ProviderEntry, ...]) -> tuple[str, ...]:
 
 
 def _briefing(ctx: AgentContext) -> str:
-    """What a provider needs when it cannot see the conversation."""
+    """What a provider needs when it cannot see the conversation. ``providers.ask`` adds the
+    conversation, its plan and what earlier work found."""
     parts = [
         f"{ctx.user_name} put this to several AI assistants at once, and you are one of them. "
         "Give your own answer only. The others are being asked separately.\n\n"
         f"{ctx.message}"
     ]
-    if ctx.history:
-        recent = "\n".join(f"{m.role}: {m.content[:500]}" for m in ctx.history[-4:])
-        parts.append(f"Recent conversation, for context:\n{recent}")
     if ctx.notes:
         parts.append(f"Possibly relevant notes:\n{ctx.notes}")
     return "\n\n".join(parts)
@@ -258,14 +257,20 @@ class Orchestrator:
         if not asked and decision.pinned:
             asked = (BY_NAME[decision.provider],)
 
-        notes = await knowledge_service.relevant(
-            session,
-            request.user_id,
-            request.message,
-            self._settings,
-            folders=space.note_folders if space else (),
-            deep=intent in ("plan", "design") or (space is not None and bool(space.note_folders)),
-        )
+        folders = tuple(space.note_folders) if space else ()
+        if routing.recalls(request.message) and not folders:
+            notes = await knowledge_service.recalled(
+                session, request.user_id, request.message, self._settings
+            )
+        else:
+            notes = await knowledge_service.relevant(
+                session,
+                request.user_id,
+                request.message,
+                self._settings,
+                folders=folders,
+                deep=intent in ("plan", "design") or bool(folders),
+            )
         decision.context = list(notes.sources)
         if notes.sources:
             # Named, never quoted: the trace says which notes left the vault.
@@ -274,6 +279,7 @@ class Orchestrator:
         agents_enabled = {
             a.name for a in await agent_service.list_agents(session, request.user_id) if a.enabled
         }
+        here = job_service.Here(conversation.id, space.id if space else None)
         command = plan_turn.command(request.message) if not address.named else None
         if command:
             specialists = RoutingDecision(agents=("planning",), mode="explicit", reason=command[0])
@@ -314,7 +320,9 @@ class Orchestrator:
         if address.named and plans.review_requested(asked_text):
             # Someone named answers directly, so the saved plan goes with the question.
             with contextlib.suppress(ServiceError):
-                asked_text = await plans.review_prompt(session, request.user_id, asked_text)
+                asked_text = await plans.review_prompt(
+                    session, request.user_id, asked_text, here=here
+                )
         ctx = AgentContext(
             user_id=request.user_id,
             user_name=user_name,
@@ -328,6 +336,7 @@ class Orchestrator:
             providers=await provider_service.brief(session),
             answering_as=asked[0].label if len(asked) == 1 else "",
             workspace=await space_service.briefing(session, space) if space else "",
+            situation=await situation.facts(session, request.user_id, here, first_turn=not history),
             withheld=_withheld(asked),
             now=_local_time(),
         )
@@ -387,7 +396,7 @@ class Orchestrator:
                 if asked and plans.review_requested(request.message):
                     try:
                         ctx.message = await plans.review_prompt(
-                            session, request.user_id, request.message
+                            session, request.user_id, request.message, here=here
                         )
                     except ServiceError as exc:
                         yield ErrorEvent(message=str(exc))

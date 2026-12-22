@@ -13,6 +13,22 @@ JobState = Literal[
     "queued", "running", "paused", "interrupted", "needs_you", "done", "failed", "cancelled"
 ]
 JobAction = Literal["pause", "resume", "cancel"]
+JobStage = Literal[
+    "draft",
+    "approved",
+    "queued",
+    "submitted",
+    "acknowledged",
+    "working",
+    "waiting",
+    "paused",
+    "interrupted",
+    "done",
+    "failed",
+    "cancelled",
+]
+"""How far a job has really come, by the evidence saved with it. ``state`` only says whether
+Ray is following it, which is not the same as somebody working on it."""
 
 LIVE: tuple[JobState, ...] = ("queued", "running")
 """Someone should be working on it."""

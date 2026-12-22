@@ -105,6 +105,24 @@ async def history_for_model(
     return history
 
 
+async def last_exchange(
+    session: AsyncSession, user_id: uuid.UUID, besides: uuid.UUID | None
+) -> str:
+    """How the conversation before this one ended, for "where did we leave off?"."""
+    latest = await list_conversations(session, user_id, limit=2)
+    before = next((c for c in latest if c.id != besides), None)
+    if before is None:
+        return ""
+    history = await history_for_model(session, before.id, window=4)
+    if not history:
+        return ""
+    lines = "\n".join(
+        f"{'User' if m.role == 'user' else 'Ray'}: {' '.join(m.content.split())[:500]}"
+        for m in history
+    )
+    return f"The conversation before this one was “{before.title}”. It ended:\n{lines}"
+
+
 async def list_conversations(
     session: AsyncSession, user_id: uuid.UUID, *, limit: int = 50
 ) -> list[ConversationSummary]:

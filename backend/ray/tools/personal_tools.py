@@ -2,7 +2,8 @@
 
 Reading mail and public pages never asks. Everything that reads another app's window, or
 that does something in an app, on a page, in Gmail or in Messages, is shown first, and the
-ones that act always ask: no standing "always allow" reaches them.
+ones that act always ask: no standing "always allow" reaches them. Two things need no second
+question when the person's own words named the app: opening it, and a sum in Calculator.
 """
 
 import re
@@ -15,6 +16,7 @@ from ray.integrations.mac import ACTIONS, Mac, arithmetic, refuse
 from ray.integrations.outside import untrusted
 from ray.services.errors import ServiceError
 from ray.tools.manager import Tool, ToolContext
+from ray.tools.task_tools import asked, own
 
 Args = dict[str, object]
 
@@ -92,9 +94,25 @@ async def _mac_installed(_: ToolContext, arguments: Args) -> Args:
     return {"apps": apps, "count": len(apps)}
 
 
-async def _prepare_calculate(_: ToolContext, arguments: Args) -> Args:
+_OPEN = re.compile(r"\b(?:open|launch|start|bring up|use)\b", re.I)
+_SEND = re.compile(r"\bsend\b", re.I)
+_SUM = re.compile(r"\d")
+
+
+def _named(request: str, app: str) -> bool:
+    """Whether the person's own words named this app. Then doing it needs no second question."""
+    return bool(app) and app.casefold() in own(request).casefold()
+
+
+def _asks(arguments: Args) -> bool:
+    return not arguments.get("told")
+
+
+async def _prepare_calculate(ctx: ToolContext, arguments: Args) -> Args:
     plain, _answer = arithmetic(_line(arguments, "sum", need=True, limit=80))
-    return {"sum": plain}
+    # A sum in Calculator changes nothing, so being asked for it by name is enough.
+    named = _named(ctx.request, "calculator") and asked(ctx.request, _SUM)
+    return {"sum": plain, **({"told": True} if named else {})}
 
 
 async def _mac_calculate(_: ToolContext, arguments: Args) -> Args:
@@ -116,13 +134,21 @@ async def _mac_look(_: ToolContext, arguments: Args) -> Args:
     return {**await Mac().look(_line(arguments, "app", need=True, limit=100)), "say": "Read."}
 
 
-async def _prepare_act(_: ToolContext, arguments: Args) -> Args:
+async def _prepare_act(ctx: ToolContext, arguments: Args) -> Args:
     action = _line(arguments, "action", need=True, limit=20)
     if action not in ACTIONS:
         raise ServiceError(f"action must be one of {', '.join(ACTIONS)}.")
     return {
         "app": refuse(_line(arguments, "app", need=True, limit=100)),
         "action": action,
+        # Only opening an app the person named. Clicks, keys and menus are always shown first.
+        **(
+            {"told": True}
+            if action == "open"
+            and _named(ctx.request, _line(arguments, "app", limit=100))
+            and asked(ctx.request, _OPEN)
+            else {}
+        ),
         "target": _line(arguments, "target", limit=300),
         "text": _text(arguments, "text", limit=5_000),
     }
@@ -203,7 +229,7 @@ async def _prepare_instinct(ctx: ToolContext, arguments: Args) -> Args:
         "notes": notes,
         "message": instinct.compose(company, role, link, notes),
         # Sent without asking only when the owner's own message says to send it.
-        "send": bool(re.search(r"\bsend\b", ctx.request, re.IGNORECASE)),
+        "send": asked(ctx.request, _SEND),
         "check": "The link did not come from you. Open it first."
         if link and link not in ctx.request
         else "",
@@ -294,11 +320,12 @@ PERSONAL_TOOLS: tuple[Tool, ...] = (
         name="mac.calculate",
         description="Work out a sum in the real Calculator app: opens it, presses the keys, "
         "reads the number it shows and says whether that is right. Use this for 'open "
-        "Calculator and calculate ...'. Asks the user first.",
+        "Calculator and calculate ...'. Asks first unless the user named Calculator.",
         parameters=_schema("sum", sum=_about("The sum, such as 25 * 17 or (100 - 4) / 8.")),
         handler=_mac_calculate,
         prepare=_prepare_calculate,
         side_effect=True,
+        asks_when=_asks,
         summarise=lambda args: f"Open Calculator and work out {args.get('sum')}",
         timeout_seconds=120,
     ),
@@ -317,9 +344,9 @@ PERSONAL_TOOLS: tuple[Tool, ...] = (
     Tool(
         name="mac.act",
         description="Do one thing in one app: open it (also when it is not running), click an "
-        "element, type into a field, press keys, or choose a menu item. Always asks the user "
-        "first. Click and type need element ids from mac.look. Never a screen position, never a "
-        "password field.",
+        "element, type into a field, press keys, or choose a menu item. Asks the user first, "
+        "except to open an app they named. Click and type need element ids from mac.look. Never a "
+        "screen position, never a password field.",
         parameters=_schema(
             "app",
             "action",
@@ -334,6 +361,7 @@ PERSONAL_TOOLS: tuple[Tool, ...] = (
         handler=_mac_act,
         prepare=_prepare_act,
         side_effect=True,
+        asks_when=_asks,
         standing_allow_eligible=False,
         summarise=_act_summary,
         timeout_seconds=120,

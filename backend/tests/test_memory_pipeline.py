@@ -29,7 +29,8 @@ EMBEDDER = HashingEmbedder()
 
 def _settings(**overrides: object) -> Settings:
     return get_settings().model_copy(
-        update={"llm_provider": "mock", "llm_fallback_provider": None, **overrides}
+        update={"llm_provider": "mock", "llm_fallback_provider": None}
+        | {"llm_router_provider": None, **overrides}
     )
 
 

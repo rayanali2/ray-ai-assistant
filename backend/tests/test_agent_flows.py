@@ -3,6 +3,7 @@
 import json
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -90,6 +91,11 @@ async def test_research_append_requests_approval_before_writing(
             return NotionAdapter("test-token", client=client)
 
         monkeypatch.setattr(integration_service, "resolve_adapter", resolve)
+        # Offered only to someone whose Notion is set up.
+        assert not get_manager().specs(["notion.append"])
+        tools_by_name = get_manager().tools
+        connected = replace(tools_by_name["notion.append"], ready=lambda: True)
+        monkeypatch.setitem(tools_by_name, "notion.append", connected)
         ctx = AgentContext(
             user_id=user_id,
             user_name="Test User",
@@ -140,7 +146,7 @@ async def test_an_approval_names_the_task_it_would_change(
         allowed=("tasks.update",),
     )
 
-    assert asked.data["summary"] == "Mark the task as done"
+    assert asked.data["summary"] == "Mark “Buy milk” as done"
     [pending] = (await auth_client.get("/approvals")).json()
     assert pending["names"] == {"task_id": "Buy milk"}
 

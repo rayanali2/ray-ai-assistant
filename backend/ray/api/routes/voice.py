@@ -8,6 +8,7 @@ local backend; in either case no audio reaches a cloud provider.
 import io
 import uuid
 import wave
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
@@ -35,6 +36,15 @@ def _verify_token(token: str | None) -> bool:
 
 
 PREVIEW_TEXT = "Good morning. I'm Ray. Your plan is ready whenever you are."
+# How a real answer sounds: a few sentences, a question, a time and a date.
+LONG_PREVIEW_TEXT = (
+    "Okay, here is where things stand. You have three things on today, and the first one "
+    "matters most. The design review moved to Thursday, so your afternoon is now free. I'd "
+    "use it for the essay outline, because that is due on Friday and you haven't started it "
+    "yet. If you'd rather rest, that's fine too. Just tell me, and I'll shift the outline to "
+    "tomorrow morning. One more thing: your dentist appointment is at four, so leave by "
+    "twenty past three. Do you want a reminder?"
+)
 
 
 class VoiceOption(BaseModel):
@@ -42,10 +52,13 @@ class VoiceOption(BaseModel):
     label: str
     description: str
     ready: bool
+    default: bool
+    """Whether Ray speaks with this one until the owner chooses."""
 
 
 class PreviewRequest(BaseModel):
     voice: str
+    passage: Literal["short", "long"] = "short"
 
 
 @router.get("/voice/voices", response_model=list[VoiceOption])
@@ -58,16 +71,19 @@ async def list_voices(_: uuid.UUID = Depends(get_current_user_id)) -> list[Voice
 async def preview_voice(
     body: PreviewRequest, _: uuid.UUID = Depends(get_current_user_id)
 ) -> Response:
-    """A few seconds of the chosen voice as one WAV file."""
+    """A short or longer passage in the chosen voice, as one WAV file."""
     manager = get_voice_manager()
-    if body.voice not in {voice["id"] for voice in manager.voices()}:
+    ready = {voice["id"]: voice["ready"] for voice in manager.voices()}
+    if body.voice not in ready:
         raise HTTPException(404, "There is no such voice.")
-    if not manager.info().local_ready and not manager.kokoro.info().ready:
-        raise HTTPException(503, "Local speech is not set up on this computer.")
+    if not ready[body.voice]:
+        raise HTTPException(503, "That voice is not set up on this computer.")
     pcm = bytearray()
     rate = 24_000
+    text = LONG_PREVIEW_TEXT if body.passage == "long" else PREVIEW_TEXT
     try:
-        async for chunk in manager.synthesize(SpeechRequest(text=PREVIEW_TEXT, voice=body.voice)):
+        # Exactly this voice or an error: a stand-in would mislead someone choosing.
+        async for chunk in manager.speak_as(body.voice, SpeechRequest(text=text)):
             pcm += chunk.data
             rate = chunk.sample_rate if chunk.data else rate
     except Exception as exc:

@@ -2,9 +2,12 @@
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ray.db.models import Job
+from ray.domain.work import JobState
 from ray.llm.catalog import label_for
 from ray.schemas import (
     CompanionAccount,
@@ -85,6 +88,21 @@ def describe(tool: str, payload: dict[str, object]) -> tuple[str, str]:
     return _words(tool), "Open Ray to read exactly what it would do."
 
 
+def _state(job: Job) -> JobState:
+    """A companion installed before stages existed reads only this, and calls "running" working.
+
+    So work that nobody has begun is sent as waiting to start, and work that is stuck at a
+    question as needing its owner.
+    """
+    if job.state == "running":
+        at = job_service.stage(job)
+        if at in ("submitted", "acknowledged", "queued"):
+            return "queued"
+        if at == "waiting":
+            return "needs_you"
+    return cast(JobState, job.state)
+
+
 async def read(session: AsyncSession, user_id: uuid.UUID) -> CompanionRead:
     now = datetime.now(UTC)
     accounts = [
@@ -125,8 +143,9 @@ async def read(session: AsyncSession, user_id: uuid.UUID) -> CompanionRead:
                 provider=label_for(str(job.route.get("provider", "")))
                 if job.route.get("provider")
                 else job.external_system.capitalize(),
-                state=job_service.to_read(job).state,
-                activity=job.activity,
+                state=_state(job),
+                stage=job_service.stage(job),
+                activity=job_service.standing(job),
                 updated_at=job.updated_at,
                 actions=job_service.actions(job),
                 conversation_id=job.conversation_id,

@@ -13,6 +13,7 @@ import asyncio
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Literal
 
 import structlog
@@ -39,6 +40,8 @@ class ToolContext:
     workspace_id: uuid.UUID | None = None
     request: str = ""
     """What the person said, in their own words."""
+    began: datetime = field(default_factory=lambda: datetime.now(UTC))
+    """When this turn started. What was asked for before that was asked for in another one."""
     invocation_id: uuid.UUID | None = None
     """The approval this runs under, if it needed one."""
 
@@ -66,6 +69,9 @@ class Tool:
     prepare: Callable[[ToolContext, dict[str, object]], Awaitable[dict[str, object]]] | None = None
     """Fills in choices the model left open, before the call is shown for approval, so
     that what is approved is exactly what later runs."""
+
+    ready: Callable[[], bool] | None = None
+    """Whether its account is set up. A model is not offered a tool that can only fail."""
 
     def spec(self) -> ToolSpec:
         return ToolSpec(
@@ -98,7 +104,8 @@ class ToolManager:
         Filtering here means a Phase 5 integration becomes available to its agent by
         being registered, with no change to the agent.
         """
-        return [self.tools[name].spec() for name in allowed if name in self.tools]
+        offered = (self.tools[name] for name in allowed if name in self.tools)
+        return [tool.spec() for tool in offered if tool.ready is None or tool.ready()]
 
     async def invoke(
         self,
@@ -318,6 +325,7 @@ def get_manager() -> ToolManager:
         from ray.tools.domain_tools import DOMAIN_TOOLS
         from ray.tools.integration_tools import INTEGRATION_TOOLS
         from ray.tools.internal import INTERNAL_TOOLS
+        from ray.tools.mesh_tools import MESH_TOOLS
         from ray.tools.personal_tools import PERSONAL_TOOLS
         from ray.tools.provider_tools import PROVIDER_TOOLS
         from ray.tools.work_tools import WORK_TOOLS
@@ -329,7 +337,7 @@ def get_manager() -> ToolManager:
             _manager.register(tool)
         for tool in DOMAIN_TOOLS:
             _manager.register(tool)
-        for tool in (*PROVIDER_TOOLS, *WORK_TOOLS, *PERSONAL_TOOLS):
+        for tool in (*PROVIDER_TOOLS, *WORK_TOOLS, *PERSONAL_TOOLS, *MESH_TOOLS):
             _manager.register(tool)
         load_builtin_skills(_manager)
     return _manager

@@ -127,6 +127,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/planner/plans/{plan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Plan */
+        get: operations["read_plan_planner_plans__plan_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Plan */
+        patch: operations["edit_plan_planner_plans__plan_id__patch"];
+        trace?: never;
+    };
+    "/planner/plans/{plan_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve Plan */
+        post: operations["approve_plan_planner_plans__plan_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/plans/{plan_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Plan */
+        post: operations["start_plan_planner_plans__plan_id__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/plans/{plan_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review Plan */
+        post: operations["review_plan_planner_plans__plan_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/planner/extract": {
         parameters: {
             query?: never;
@@ -181,6 +250,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/planner/habits/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Reorder Habits */
+        put: operations["reorder_habits_planner_habits_reorder_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/planner/habits": {
         parameters: {
             query?: never;
@@ -226,6 +312,23 @@ export interface paths {
         get?: never;
         /** Log Habit */
         put: operations["log_habit_planner_habits__habit_id__log_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/routines/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Reorder Routines */
+        put: operations["reorder_routines_planner_routines_reorder_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1338,7 +1441,7 @@ export interface paths {
         put?: never;
         /**
          * Preview Voice
-         * @description A few seconds of the chosen voice as one WAV file.
+         * @description A short or longer passage in the chosen voice, as one WAV file.
          */
         post: operations["preview_voice_voice_preview_post"];
         delete?: never;
@@ -1528,6 +1631,12 @@ export interface components {
              * @enum {string}
              */
             state: "queued" | "running" | "paused" | "interrupted" | "needs_you" | "done" | "failed" | "cancelled";
+            /**
+             * Stage
+             * @default queued
+             * @enum {string}
+             */
+            stage: "draft" | "approved" | "queued" | "submitted" | "acknowledged" | "working" | "waiting" | "paused" | "interrupted" | "done" | "failed" | "cancelled";
             /** Activity */
             activity: string;
             /**
@@ -1671,12 +1780,17 @@ export interface components {
             /** Text */
             text: string;
             /** Timezone */
-            timezone: string;
+            timezone?: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HabitReorderRequest */
+        HabitReorderRequest: {
+            /** Habit Ids */
+            habit_ids: string[];
         };
         /** HealthResponse */
         HealthResponse: {
@@ -1857,6 +1971,17 @@ export interface components {
             finished_at: string | null;
             /** Actions */
             actions?: ("pause" | "resume" | "cancel")[];
+            /**
+             * Stage
+             * @default queued
+             * @enum {string}
+             */
+            stage: "draft" | "approved" | "queued" | "submitted" | "acknowledged" | "working" | "waiting" | "paused" | "interrupted" | "done" | "failed" | "cancelled";
+            /**
+             * Standing
+             * @default
+             */
+            standing: string;
         };
         /** LimitRead */
         LimitRead: {
@@ -2123,6 +2248,35 @@ export interface components {
             /** Link */
             link: string;
         };
+        /** PlanReviewRead */
+        PlanReviewRead: {
+            /**
+             * Plan
+             * Format: uuid
+             */
+            plan: string;
+            /** Version */
+            version: number;
+            /** Feedback */
+            feedback: string;
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+        };
+        /** PlanReviewRequest */
+        PlanReviewRequest: {
+            /**
+             * Prompt
+             * @default Review this plan concisely: check missing dependencies, unrealistic deadlines, unclear tasks, and suggest concrete improvements.
+             */
+            prompt: string;
+        };
+        /** PlanStartRequest */
+        PlanStartRequest: {
+            /** Version */
+            version: number;
+        };
         /** PlanTask */
         PlanTask: {
             /** Key */
@@ -2162,6 +2316,63 @@ export interface components {
             depends_on?: string[];
             /** Acceptance */
             acceptance?: string[];
+        };
+        /** PlanTaskWrite */
+        PlanTaskWrite: {
+            /** Key */
+            key?: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /**
+             * Owner
+             * @default you
+             * @enum {string}
+             */
+            owner: "you" | "firstmate" | "worker";
+            /** Due */
+            due?: string | null;
+            /**
+             * Priority
+             * @default normal
+             * @enum {string}
+             */
+            priority: "high" | "normal" | "low";
+            /**
+             * Project
+             * @default
+             */
+            project: string;
+            /**
+             * Provider
+             * @default
+             */
+            provider: string;
+            /** Depends On */
+            depends_on?: string[];
+            /** Acceptance */
+            acceptance?: string[];
+        };
+        /** PlanUpdateRequest */
+        PlanUpdateRequest: {
+            /** Title */
+            title: string;
+            /** Goals */
+            goals?: string[];
+            /** Constraints */
+            constraints?: string[];
+            /** Decisions */
+            decisions?: string[];
+            /** Questions */
+            questions?: string[];
+            /** Tasks */
+            tasks: components["schemas"]["PlanTaskWrite"][];
+            /** Version */
+            version: number;
         };
         /** PlannerCourseCreate */
         PlannerCourseCreate: {
@@ -2466,6 +2677,11 @@ export interface components {
              * Format: date
              */
             today: string;
+            /**
+             * Timezone
+             * @default America/Toronto
+             */
+            timezone: string;
             /** Habits */
             habits: components["schemas"]["PlannerHabitRead"][];
             /** Routines */
@@ -2558,6 +2774,12 @@ export interface components {
         PreviewRequest: {
             /** Voice */
             voice: string;
+            /**
+             * Passage
+             * @default short
+             * @enum {string}
+             */
+            passage: "short" | "long";
         };
         /** ProjectCreate */
         ProjectCreate: {
@@ -2727,6 +2949,16 @@ export interface components {
              * @enum {string}
              */
             effort: "low" | "medium" | "high" | "xhigh";
+        };
+        /** RoutineReorderRequest */
+        RoutineReorderRequest: {
+            /**
+             * Period
+             * @enum {string}
+             */
+            period: "morning" | "evening";
+            /** Routine Ids */
+            routine_ids: string[];
         };
         /** TaskCreate */
         TaskCreate: {
@@ -3004,6 +3236,8 @@ export interface components {
             description: string;
             /** Ready */
             ready: boolean;
+            /** Default */
+            default: boolean;
         };
         /** WorkflowCreate */
         WorkflowCreate: {
@@ -3511,6 +3745,173 @@ export interface operations {
             };
         };
     };
+    read_plan_planner_plans__plan_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_plan_planner_plans__plan_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_plan_planner_plans__plan_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_plan_planner_plans__plan_id__start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_plan_planner_plans__plan_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PlanReviewRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanReviewRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     extract_planner_extract_post: {
         parameters: {
             query?: never;
@@ -3583,6 +3984,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlannerStateRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reorder_habits_planner_habits_reorder_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HabitReorderRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannerHabitRead"][];
                 };
             };
             /** @description Validation Error */
@@ -3715,6 +4149,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlannerHabitLogRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reorder_routines_planner_routines_reorder_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutineReorderRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannerRoutineRead"][];
                 };
             };
             /** @description Validation Error */

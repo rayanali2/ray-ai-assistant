@@ -106,16 +106,17 @@ export function Stage({ restored, reading, visible }: {
     onRequest: (text) => say(text, true),
     onTurn: (text) => { begin(); chat.beginVoiceTurn(text, asked); },
     onEvent: chat.receiveVoiceEvent,
+    onLost: chat.failVoiceTurn,
     turnContext: () => context.current,
     wakeWordEnabled: health?.voice?.wake_word_enabled ?? false,
     capabilities: health?.voice ?? null,
   });
-  const level = useAudioLevel(voice);
+  const { level, measured } = useAudioLevel(voice);
   useDesktopListen(voice.pushToTalk);
 
   // The core follows the request, not just the microphone. A local turn reports its own
   // state over the socket.
-  const { localReady, setThinking, speak, pushToTalk, stop, state: voiceState } = voice;
+  const { localReady, setThinking, speak, pushToTalk, stop, hush, cancelListening, talkedOver, state: voiceState } = voice;
   useEffect(() => {
     if (!localReady) setThinking(chat.sending);
   }, [chat.sending, localReady, setThinking]);
@@ -132,14 +133,15 @@ export function Stage({ restored, reading, visible }: {
   // One tap is enough: a local recording ends when the person stops talking.
   useEffect(() => {
     if (!localReady || voiceState !== "listening") return;
-    const ending = new EndOfSpeech();
+    const ending = new EndOfSpeech(talkedOver.current);
     const timer = setInterval(() => {
+      if (!measured.current) return;
       const heard = ending.feed(level.current, performance.now());
       if (heard === "finished") pushToTalk();
-      if (heard === "nobody") stop();
+      if (heard === "nobody") cancelListening();
     }, 50);
     return () => clearInterval(timer);
-  }, [localReady, voiceState, level, pushToTalk, stop]);
+  }, [localReady, voiceState, level, measured, talkedOver, pushToTalk, cancelListening]);
 
   // Allowances and approvals move when a turn ends.
   const { refresh } = accounts;
@@ -159,6 +161,9 @@ export function Stage({ restored, reading, visible }: {
     onFocus: () => setTyping(true),
     onStop: () => {
       if (menu) setMenu(false);
+      else if (voiceState === "speaking") hush();
+      // Only the recording: an answer still being written carries on.
+      else if (voiceState === "listening") cancelListening();
       else if (chat.sending || (voiceState !== "idle" && voiceState !== "armed")) halt();
       else if (typing) setTyping(false);
       else if (picked !== null) setPicked(null);
@@ -224,9 +229,9 @@ export function Stage({ restored, reading, visible }: {
             problem={voice.error ?? cannedWarning(health)}
           />
         )}
-        {facing.length === 0 && approvals.length > 0 && !busy && !active && (
+        {approvals.length > facing.length && !busy && !active && (
           <button type="button" className="text-button words-waiting" onClick={() => setAside([])}>
-            {approvals.length === 1 ? "1 request is waiting for you" : `${approvals.length} requests are waiting for you`}
+            {facing.length > 0 ? `Show ${approvals.length - facing.length} earlier` : approvals.length === 1 ? "1 request is waiting for you" : `${approvals.length} requests are waiting for you`}
           </button>
         )}
       </section>
@@ -245,6 +250,7 @@ export function Stage({ restored, reading, visible }: {
         {typing ? (
           <TypeBox
             busy={busy}
+            stoppable={delegate === null}
             value={draft}
             setValue={setDraft}
             placeholder={pickedProvider ? `Ask ${pickedProvider.label}` : "Ask Ray"}
@@ -260,7 +266,9 @@ export function Stage({ restored, reading, visible }: {
               className="mic"
               data-state={state}
               onClick={() => {
-                if (voiceState === "thinking" || chat.sending) halt();
+                // Tapping while Ray speaks, or while you talk, never drops the answer.
+                if (voiceState === "speaking" || voiceState === "listening") pushToTalk();
+                else if (voiceState === "thinking" || chat.sending) halt();
                 else pushToTalk();
               }}
               disabled={(!voice.supported && !chat.sending) || delegate !== null}
@@ -414,10 +422,12 @@ function Picked({ provider, notesReady, testing, error, onTest, onClear }: {
   );
 }
 
-function TypeBox({ busy, value, setValue, placeholder, onSend, onStop, onClose }: {
+function TypeBox({ busy, stoppable, value, setValue, placeholder, onSend, onStop, onClose }: {
   value: string;
   setValue: (value: string) => void;
   busy: boolean;
+  /** An approved action runs to its end. It is not offered a Stop that does nothing. */
+  stoppable: boolean;
   placeholder: string;
   onSend: (text: string) => void;
   onStop: () => void;
@@ -455,9 +465,9 @@ function TypeBox({ busy, value, setValue, placeholder, onSend, onStop, onClose }
           }
         }}
       />
-      {busy
+      {busy && stoppable
         ? <button type="button" className="icon-button" onClick={onStop} aria-label="Stop"><Square /></button>
-        : <button type="submit" className="icon-button" disabled={value.trim() === ""} aria-label="Send"><SendHorizontal /></button>}
+        : <button type="submit" className="icon-button" disabled={busy || value.trim() === ""} aria-label="Send"><SendHorizontal /></button>}
     </form>
   );
 }

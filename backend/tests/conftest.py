@@ -29,6 +29,10 @@ if not os.environ["RAY_TEST_DATABASE_URL"]:
 os.environ["RAY_DATABASE_URL"] = os.environ.get(
     "RAY_TEST_DATABASE_URL", f"postgresql+asyncpg://ray:ray@localhost:5433/{TEST_DATABASE}"
 )
+if _worker := os.environ.get("PYTEST_XDIST_WORKER"):
+    # Tests run side by side truncate the same tables, so each process has its own database.
+    _base, _, _name = os.environ["RAY_DATABASE_URL"].rpartition("/")
+    os.environ["RAY_DATABASE_URL"] = f"{_base}/{_name.removesuffix('_test')}_{_worker}_test"
 os.environ["RAY_API_TOKEN"] = TEST_TOKEN
 # "auto" would find the CLIs signed in on a developer's machine and spend real allowance.
 os.environ["RAY_ORCHESTRATION"] = "fixed"
@@ -106,6 +110,8 @@ async def _ensure_test_database() -> None:
             )
             if not exists:
                 await conn.execute(text(f'CREATE DATABASE "{test_db}"'))
+            # A test database that is lost in a crash is made again, so it need not wait for disk.
+            await conn.execute(text(f'ALTER DATABASE "{test_db}" SET synchronous_commit = off'))
     finally:
         await admin.dispose()
 
@@ -131,10 +137,11 @@ async def _clean(_schema: None) -> None:
     """Truncate between tests so each one starts from an empty database."""
     from sqlalchemy import text
 
-    tables = ", ".join(f'"{t.name}"' for t in reversed(Base.metadata.sorted_tables))
+    # Deleting from tables that are mostly empty is far quicker than truncating all of them.
+    clear = " ".join(f'DELETE FROM "{t.name}";' for t in reversed(Base.metadata.sorted_tables))
     _require_test_database(str(get_engine().url))
     async with get_engine().begin() as conn:
-        await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+        await conn.execute(text(f"DO $$ BEGIN {clear} END $$"))
 
 
 @pytest.fixture
